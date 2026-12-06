@@ -2,20 +2,18 @@
 
 **A deeply tweakable engine sound synthesizer that runs in the browser. No recordings: every combustion event is a short synthetic "kick", fired in the engine's real firing order on the audio clock. Export seamless rpm loops, stems and one-shots for your game.**
 
-[![Visits](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth.svg?view=total&label=demo%20visits&color=ff4d2e)](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth/)
+[![Visits](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth.svg?view=total&label=demo%20visits&color=14b8a6)](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth/)
 
 [**▶ Live demo**](https://rawcommit-dev.github.io/engine-sound-synth/)
 
-![Main screen: Ferrari 458 preset bouncing off the rev limiter](docs/main.jpg)
-
-> **Кратко по-русски.** Процедурный синтезатор звука двигателя на Web Audio API: звук собирается из коротких «хлопков» (синус с падением высоты + щелчок шума + затухание), которые повторяются в порядке работы цилиндров с частотой от оборотов. 16 пресетов машин, глубокие настройки двигателя, выхлопа, наддува и КПП, отсечка, отстрелы, допплер, экспорт бесшовных WAV-лупов по сетке оборотов, стемов и one-shot’ов в ZIP с JSON-манифестом. Пробел — газ.
+![Main screen: Lamborghini Murciélago preset bouncing off the rev limiter](docs/main.jpg)
 
 ## How it works
 
 The trick comes from drum programming: take a kick drum and play the pattern very fast. One kick is one cylinder firing.
 
 1. **Pulse.** A sine with a fast pitch drop (e.g. 120 → 45 Hz in ~30 ms), a noise click on the attack and an exponential decay. Each pulse is cut with a short fade before the next firing, so high rpm never smears.
-2. **Firing order and banks.** Pulses fire in the real order (V8 cross-plane `1-8-4-3-6-5-7-2`, banks A = 1,3,5,7 / B = 2,4,6,8 → the uneven `A-B-B-A-B-A-A-B` burble). The two banks are tuned apart (semitone, minor third, fifth, octave), which is the main timbre control. Uneven crank intervals (V-twin 315°/405°, odd-fire V6), per-cylinder header delays (Subaru rumble) and ±1–3 % jitter in time, pitch and level are all configurable.
+2. **Firing order and banks.** Pulses fire in the real order (V8 cross-plane `1-8-4-3-6-5-7-2`, banks A = 1,3,5,7 / B = 2,4,6,8 → the uneven `A-B-B-A-B-A-A-B` burble). The two banks are tuned apart (semitone, minor third, fifth, octave), which is the main timbre control. Uneven crank intervals (V-twin 315°/405°, odd-fire V6), per-cylinder header delays (Subaru rumble), per-cylinder pitch and level differences, turbulent body noise inside each pulse, idle misfires (2-stroke) and ±1–3 % jitter in time, pitch and level are all configurable.
 3. **Audio-clock scheduling.** Firing frequency = rpm / 60 × cylinders / 2 for a 4-stroke (V8 at 1000 rpm ≈ 66.7 Hz). The AudioWorklet accumulates a continuous cycle phase and fires a pulse when the phase crosses the next event, with sub-sample offset. No timers, no frame-rate dependence, no clicks when rpm changes.
 4. **One knob drives everything.** `t = (rpm − idle) / (redline − idle)` feeds curves (linear, pow, smoothstep, exp or a table) for pulse pitch (+0…+7 semitones), a peaking EQ (800 Hz → 2.5 kHz, +0 → +6 dB), exhaust noise, distortion and the high-rpm scream above t ≈ 0.8. Throttle adds drive and low end; lift-off gets quieter and crackles.
 5. **Chain.** Pulses → exhaust waveguide per bank (comb filter from pipe length/diameter, muffler, resonator, straight pipe, X-pipe) → 4× oversampled tanh distortion → EQ → mix with noise, intake, turbo, supercharger and gearbox → compressor/limiter.
@@ -27,7 +25,7 @@ The trick comes from drum programming: take a kick drum and play the pattern ver
 
 - **Engines:** inline I3/I4/I5/I6, V6 (even and odd-fire), V8 cross-plane and flat-plane, V10, V12, boxer-4/6, 2- and 4-rotor Wankel, 45° V-twin, single-cylinder 2-stroke, diesel knock, or your own cylinder count, firing order, banks and intervals.
 - **Exhaust:** pipe length and diameter (resonance), damping, muffler, Helmholtz resonator, straight pipe, 2-stroke expansion chamber, bank B delay and length, X-pipe crossover, stereo width.
-- **Pops & bangs:** decel crackle, backfire series on lift-off, pops on shifts and on the limiter, anti-lag (ALS).
+- **Pops & bangs:** decel pops that fade out after lift-off, backfire series, pops on shifts and on the limiter, anti-lag (ALS).
 - **Forced induction:** turbo (whistle grows with boost, spool rpm, lag, twin turbo, blow-off or flutter on lift-off), supercharger (Roots, twin-screw, centrifugal whine tied to rpm).
 - **Intake and transmission:** induction roar, VTEC-style cam switch, gear whine, straight-cut gearbox, shift clunk, shifts with ignition cut and rpm drop.
 - **Test bench:** big rpm slider, hold-to-rev **GAS** button (space bar) with flywheel inertia, drive mode with a gearbox (auto or ↑/↓), tachometer with boost and limiter, oscilloscope + spectrum, camera positions (outside / cabin / exhaust / engine bay) with filtering and reverb, Doppler fly-by (`F`).
@@ -57,7 +55,7 @@ The trick comes from drum programming: take a kick drum and play the pattern ver
 
 ## Export for games
 
-**Экспорт ZIP** renders with an `OfflineAudioContext` running the same AudioWorklet as the live sound, so what you hear is what you get:
+**Export ZIP** renders with an `OfflineAudioContext` running the same AudioWorklet as the live sound, so what you hear is what you get:
 
 ```
 loops/idle.wav
