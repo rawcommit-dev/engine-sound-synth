@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine Sound Synth — процедурный звук двигателя</title>
+<meta name="description" content="Процедурный синтезатор звука автомобильных двигателей для гоночных игр на Web Audio API: импульсы вспышек в порядке работы цилиндров, выхлоп, наддув, КПП, отсечка, экспорт WAV-лупов и стемов.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23111' stroke='%23ff4d2e' stroke-width='6'/%3E%3Cpath d='M32 32 L48 18' stroke='%23fff' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <h1>Engine Sound Synth</h1>
+      <p>Процедурный звук двигателя для гоночных игр · Web Audio API</p>
+    </div>
+  </div>
+  <a class="gh" href="https://github.com/rawcommit-dev/engine-sound-synth" target="_blank" rel="noopener">GitHub</a>
+</header>
+
+<main>
+  <section class="stage card">
+    <div class="stage-left">
+      <label class="lbl" for="car">Автомобиль / двигатель</label>
+      <select id="car" class="car-select"></select>
+      <p id="carInfo" class="car-info"></p>
+      <div class="tach-wrap"><canvas id="tach" width="360" height="360" aria-label="Тахометр"></canvas></div>
+    </div>
+    <div class="stage-right">
+      <div class="row">
+        <button id="power" class="btn power">▶ Завести</button>
+        <div class="seg" role="group" aria-label="Режим">
+          <button data-mode="free" class="on">Свободные обороты</button>
+          <button data-mode="drive">Езда с КПП</button>
+        </div>
+      </div>
+      <div class="rpm-box">
+        <div class="rpm-head"><span class="lbl">Обороты</span><output id="rpmOut">0</output><span class="unit">об/мин</span></div>
+        <input id="rpm" type="range" min="0" max="9000" step="10" value="800" class="big-range" aria-label="Обороты">
+      </div>
+      <div class="row gas-row">
+        <button id="gas" class="btn gas" aria-label="Газ (удерживайте или пробел)">ГАЗ<small>удерживайте · пробел</small></button>
+        <div class="pedal">
+          <label class="lbl" for="pedal">Глубина педали <output id="pedalOut">100%</output></label>
+          <input id="pedal" type="range" min="5" max="100" value="100">
+          <div class="drive-ctl" hidden>
+            <button id="down" class="btn small" title="Пониженная (↓ или Q)">−</button>
+            <span id="gearOut" class="gear">1</span>
+            <button id="up" class="btn small" title="Повышенная (↑ или E)">+</button>
+            <label class="chk"><input id="auto" type="checkbox" checked> автомат</label>
+            <button id="brake" class="btn small" title="Тормоз (B)">Тормоз</button>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <label class="lbl inline" for="camera">Камера</label>
+        <select id="camera">
+          <option value="exterior">Снаружи</option><option value="interior">Салон</option>
+          <option value="exhaust">У выхлопа</option><option value="engine">Подкапотное</option>
+        </select>
+        <button id="flyby" class="btn small" title="Пролёт мимо камеры (клавиша F)">Пролёт (допплер)</button>
+        <button id="quickExport" class="btn small accent">⬇ Экспорт ZIP</button>
+      </div>
+      <canvas id="scope" class="scope" width="640" height="150" aria-label="Осциллограф и спектр"></canvas>
+      <p class="hint">Пробел — газ · ↑/↓ — передачи · B — тормоз · F — пролёт. Звук генерируется в реальном времени, без записей.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Дорожки (стемы)</h2>
+    <div id="mixer" class="mixer"></div>
+  </section>
+
+  <section id="deep"></section>
+
+  <details class="card section" id="presetsSec">
+    <summary>Пресеты пользователя</summary>
+    <div class="section-body">
+      <div class="row wrap">
+        <input id="presetName" type="text" placeholder="Название пресета">
+        <button id="savePreset" class="btn small">Сохранить в браузере</button>
+        <button id="saveJson" class="btn small">Скачать JSON</button>
+        <label class="btn small file">Загрузить JSON<input id="loadJson" type="file" accept=".json,application/json" hidden></label>
+        <button id="resetPreset" class="btn small">Сбросить к пресету машины</button>
+      </div>
+      <ul id="userPresets" class="user-presets"></ul>
+    </div>
+  </details>
+
+  <details class="card section" id="exportSec">
+    <summary>Экспорт для игры</summary>
+    <div class="section-body">
+      <div class="grid">
+        <label>Частота<select id="exSr"><option value="48000">48 000 Гц</option><option value="44100">44 100 Гц</option><option value="22050">22 050 Гц</option></select></label>
+        <label>Разрядность<select id="exBits"><option value="16">16 бит</option><option value="24">24 бит</option></select></label>
+        <label>Каналы<select id="exMono"><option value="0">Стерео</option><option value="1">Моно</option></select></label>
+        <label>Длина лупа, с<input id="exLoop" type="number" min="0.5" max="10" step="0.5" value="2"></label>
+        <label>Шаг RPM<input id="exStep" type="number" min="100" max="2000" step="50" value="500"></label>
+        <label>Сетка от, об/мин<input id="exFrom" type="number" min="500" max="5000" step="100" value="1000"></label>
+        <label>Усиление, дБ<input id="exGain" type="number" min="-24" max="12" step="0.5" value="0"></label>
+      </div>
+      <div class="row wrap checks">
+        <label class="chk"><input id="exOn" type="checkbox" checked> лупы «газ» (on-load)</label>
+        <label class="chk"><input id="exOff" type="checkbox" checked> лупы «сброс» (off-load)</label>
+        <label class="chk"><input id="exStemLoops" type="checkbox"> лупы по стемам</label>
+        <label class="chk"><input id="exShots" type="checkbox" checked> one-shot’ы (blow-off, отстрелы, переключение, перегазовка)</label>
+        <label class="chk"><input id="exStems" type="checkbox" checked> стемы прогона (холостые → отсечка → сброс)</label>
+      </div>
+      <div class="row">
+        <button id="doExport" class="btn accent">⬇ Собрать ZIP</button>
+        <progress id="exProg" max="1" value="0" hidden></progress>
+        <span id="exStatus" class="hint"></span>
+      </div>
+      <p class="hint">В ZIP: <code>loops/idle.wav</code>, <code>loops/on|off/rpm_XXXXX.wav</code>, <code>loops/limiter.wav</code> — бесшовные лупы (длина кратна циклу двигателя, точки петли в <code>smpl</code>-чанке WAV и в <code>manifest.json</code>); <code>oneshots/*.wav</code>; <code>stems/*.wav</code>. Рендер идёт через OfflineAudioContext тем же DSP, что и в реальном времени.</p>
+    </div>
+  </details>
+
+  <details class="card section">
+    <summary>API для встраивания</summary>
+    <div class="section-body">
+<pre><code>import { EngineSynth } from './js/engine-synth.js';
+const synth = new EngineSynth({ preset: 'ferrari-458' });
+await synth.start();          // после жеста пользователя
+synth.setRPM(6500);           // обороты из вашей физики
+synth.setThrottle(1);         // 0…1 — нагрузка (газ / сброс)
+synth.setPreset('mazda-rx7-fd');
+synth.setParam('exhaust.length', 1.8);
+synth.trigger('backfire');    // 'bov' | 'bang' | 'shift' | 'crackle'
+synth.stop();</code></pre>
+      <p class="hint">Также доступно в консоли как <code>window.synth</code>. Список пресетов: <span id="presetIds"></span></p>
+    </div>
+  </details>
+
+  <footer class="foot">
+    <p>Звуки — процедурная аппроксимация, созданная синтезом; это не записи реальных автомобилей. Названия моделей и двигателей используются только для описания характера звучания; все торговые марки принадлежат их владельцам. Код — MIT © RawCommit.</p>
+  </footer>
+</main>
+
+<script type="module" src="js/ui.js"></script>
+<script>/* visit counter (hits.sh: no cookies, no tracking) — only on the public site */if(location.hostname.endsWith('github.io'))new Image().src='https://hits.sh/rawcommit-dev.github.io/engine-sound-synth.svg';</script>
+</body>
+</html>
