@@ -146,7 +146,7 @@ class EngineDSP {
       clkA: bq(), clkB: bq(), engLP: bq(), engLP2: bq(), mech: bq(), knock: bq(),
       nzA: bq(), nzB: bq(), pkA: bq(), pkB: bq(), loA: bq(), loB: bq(), mufA: bq(), mufB: bq(), mufA2: bq(), mufB2: bq(),
       resA: bq(), resB: bq(), hsA: bq(), hsB: bq(), expA: bq(), expB: bq(), dcA: bq(), dcB: bq(),
-      intN: bq(), intH: bq(), intLP: bq(), whoosh: bq(), bov: bq(), bovHP: bq(), sc: bq(), popBP: bq(), popHP: bq(), bangLP: bq(), clunkLP: bq(),
+      intN: bq(), intH: bq(), intLP: bq(), whoosh: bq(), bov: bq(), bovHP: bq(), sc: bq(), popBP: bq(), popHP: bq(), bangLP: bq(), clunkLP: bq(), bodyA: bq(), bodyB: bq(), scrBP: bq(),
     };
     this.setParams(opts.params || {});
     if (opts.boost != null) this.boost = opts.boost;
@@ -188,11 +188,13 @@ class EngineDSP {
     const spread = this.num('engine.headerSpread', 0);
     const variance = this.num('engine.cylVariance', 0);
     const r2 = new Rng(4242);
-    this.hdel = new Float64Array(cyl + 1); this.clev = new Float64Array(cyl + 1);
+    this.hdel = new Float64Array(cyl + 1); this.clev = new Float64Array(cyl + 1); this.cpit = new Float64Array(cyl + 1);
+    const cylPitch = this.num('engine.cylPitch', 0.3);
     for (let c = 1; c <= cyl; c++) {
       const rv = r2.next(), rl = r2.bi();
       this.hdel[c] = (hd.length >= c ? hd[c - 1] : rv * spread) * 0.001 * sr;
       this.clev[c] = 1 + variance * rl;
+      this.cpit[c] = cylPitch * r2.bi();
     }
     if (this.nextEv >= n) { this.nextEv = 0; }
     // exhaust waveguide
@@ -229,7 +231,8 @@ class EngineDSP {
     f.whoosh.set('bp', 900, 1.2, 0, sr);
     f.bov.set('bp', this.num('turbo.bovTone', 2500), 1.3, 0, sr); f.bovHP.set('hp', 500, 0.7, 0, sr);
     f.popBP.set('bp', this.num('pops.tone', 2200), 0.9, 0, sr); f.popHP.set('hp', 300, 0.7, 0, sr);
-    f.bangLP.set('lp', 2600, 0.7, 0, sr); f.clunkLP.set('lp', 600, 0.7, 0, sr);
+    f.bangLP.set('lp', this.num('pops.tone', 2200), 0.7, 0, sr);
+    const bf = clamp(this.num('engine.basePitch', 50) * 9, 250, 2500); f.bodyA.set('lp', bf, 0.8, 0, sr); f.bodyB.set('lp', bf * 1.05, 0.8, 0, sr); f.clunkLP.set('lp', 600, 0.7, 0, sr);
     f.intLP.set('lp', 500, 0.7, 0, sr);
     this.tableCurve = parseNums(P['curve.table']);
     this.ratios = parseNums(P['trans.ratios']);
@@ -248,7 +251,7 @@ class EngineDSP {
       case 'bov': this.startBov(v == null ? 1 : v); break;
       case 'backfire': this.backfireSeries(v == null ? 1 : v); break;
       case 'bang': this.bang(0, v == null ? 1 : v); break;
-      case 'crackle': for (let i = 0; i < 6; i++) this.crackle(this.rng.next() * 0.25); break;
+      case 'crackle': for (let i = 0; i < 3; i++) this.crackle(i * 0.06 + this.rng.next() * 0.05); break;
     }
   }
 
@@ -271,17 +274,19 @@ class EngineDSP {
     const b = this.allocBurst(); if (!b) return;
     const sr = this.sr, r = this.rng;
     b.active = true; b.kind = 0; b.t = 0; b.delay = Math.max(0, Math.round(delaySec * sr));
-    b.amp = level * (0.25 + 0.75 * r.next() * r.next());
-    b.nenv = 1; b.nm = Math.exp(-1 / (sr * (0.0006 + 0.003 * r.next())));
-    b.len = Math.round(sr * 0.03);
+    b.amp = level * this.num('pops.bangLevel', 0.7) * (0.25 + 0.45 * r.next());
+    b.env = 1; b.dm = Math.exp(-1 / (sr * (0.008 + 0.014 * r.next())));
+    b.nenv = 1; b.nm = Math.exp(-1 / (sr * (0.003 + 0.004 * r.next())));
+    b.f = 110 + 160 * r.next(); b.fd = b.f * (0.8 + 0.8 * r.next()); b.sm = Math.exp(-1 / (sr * 0.006)); b.ph = 0;
+    b.len = Math.round(sr * 0.12);
   }
   backfireSeries(amount) {
     const r = this.rng; const max = Math.max(1, Math.round(this.num('pops.bangs', 4)));
     const k = 1 + Math.floor(r.next() * max);
     let tt = 0.03 + r.next() * 0.08;
     for (let i = 0; i < k; i++) {
-      if (r.next() < 0.55) this.bang(tt, amount * (0.5 + 0.5 * r.next())); else { for (let j = 0; j < 3; j++) this.crackle(tt + j * 0.008 * r.next(), 0.9); }
-      tt += 0.05 + r.next() * 0.22;
+      if (r.next() < 0.5) this.bang(tt, amount * (0.5 + 0.5 * r.next())); else this.crackle(tt, 1);
+      tt += 0.09 + r.next() * 0.3;
     }
   }
 
@@ -297,7 +302,7 @@ class EngineDSP {
     v.active = true;
     v.t = overshoot - delay;
     v.bank = bank;
-    const semis = (bank ? this.cfg.bankInterval : 0) + this.cfg.pitchRise * this.c('pitch', t) + this.cfg.vtecSemis + this.cfg.jitterP * r.bi();
+    const semis = (bank ? this.cfg.bankInterval : 0) + this.cpit[cyl] + this.cfg.pitchRise * this.c('pitch', t) + this.cfg.vtecSemis + this.cfg.jitterP * r.bi();
     v.f0 = this.cfg.basePitch * Math.pow(2, semis / 12);
     v.fd = v.f0 * (this.cfg.sweepStart - 1);
     v.sm = Math.exp(-1 / (this.cfg.sweepTime * sr / 3));
@@ -311,6 +316,7 @@ class EngineDSP {
     v.amp = (1 + this.cfg.jitterA * r.bi()) * this.clev[cyl];
     v.clk = this.cfg.click * (0.8 + 0.4 * r.next());
     v.cm = Math.exp(-1 / (0.0018 * sr));
+    v.body = this.cfg.body * (0.7 + 0.6 * r.next());
     this.mechEnv = 1;
     this.knockImp = 1;
   }
@@ -336,7 +342,7 @@ class EngineDSP {
       bankDelay: this.num('exhaust.bankDelay', 0) * 0.001 * sr, bankInterval: this.num('engine.bankInterval', 0),
       pitchRise: this.num('engine.pitchRise', 7), basePitch: this.num('engine.basePitch', 50), sweepStart: Math.max(1, this.num('engine.sweepStart', 2.5)),
       sweepTime: Math.max(0.001, this.num('engine.sweepTime', 30) / 1000), decay: Math.max(0.001, this.num('engine.decay', 20) / 1000),
-      overlap: clamp(this.num('engine.overlap', 1.4), 0.3, 4), click: this.num('engine.click', 0.3), vtecSemis: vt * 1.5,
+      overlap: clamp(this.num('engine.overlap', 1.4), 0.3, 4), body: this.num('engine.body', 0.35), click: this.num('engine.click', 0.3), vtecSemis: vt * 1.5,
     };
     const harm = this.num('engine.harmonics', 0.2) + vt * 0.25;
     const load = thr0;
@@ -360,6 +366,7 @@ class EngineDSP {
     const pA = (1 - width) * Math.PI / 4, pB = (1 + width) * Math.PI / 4; // constant-power pan angles
     const gAL = Math.cos(pA), gAR = Math.sin(pA), gBL = Math.cos(pB), gBR = Math.sin(pB);
     const expAmt = this.num('exhaust.expansion', 0) * smoothstep(0, 1, 1 - Math.abs(tb - this.num('exhaust.expansionPeak', 0.75)) * 2.2);
+    if (scream > 0.0005) f.scrBP.set('bp', clamp(this.rpmS / 60 / this.revsPerCycle * this.n * 3, 500, 5000), 1.1, 0, sr);
     if (expAmt > 0) { const ff = this.rpmS / 60 / this.revsPerCycle * this.n; f.expA.set('bp', ff, 5, 0, sr); f.expB.set('bp', ff * 1.02, 5, 0, sr); }
     const exLoud = this.mufGain * (0.45 + 0.3 * load + 0.45 * tb), engLoud = 0.5 + 0.3 * load + 0.4 * tb;
     const mech = this.num('engine.mechanical', 0.1), knock = this.num('engine.knock', 0);
@@ -400,11 +407,14 @@ class EngineDSP {
     const gr = this.gear > 0 && this.ratios.length >= this.gear ? this.ratios[this.gear - 1] : 1;
     const straightCut = this.bool('trans.straightCut');
     // pops
+    const misfire = this.num('engine.misfire', 0);
     const crackle = this.num('pops.crackle', 0.3);
-    const crackleRate = crackle * 28 * decelF * (this.rpmS > idle * 1.25 ? 1 : 0);
+    this.sinceLift = (this.sinceLift || 0) + N / sr;
+    const crackleRate = crackle * (1.5 + 9 * Math.exp(-this.sinceLift / 0.8)) * decelF * (this.rpmS > idle * 1.3 ? 1 : 0);
     const antilagRate = antilag && load < 0.3 && tb > 0.08 ? this.num('pops.antilagRate', 8) : 0;
     // throttle lift → backfire / blow-off
     if (thr0 > 0.55) this.liftArm = sr * 0.5; else this.liftArm -= N;
+    if (this.prevThrT >= 0.2 && thrT < 0.2) this.sinceLift = 0;
     if (this.prevThrT >= 0.2 && thrT < 0.2 && this.liftArm > 0) {
       if (tb > 0.25 && r.next() < this.num('pops.backfire', 0.4)) this.backfireSeries(0.6 + 0.6 * tb);
       if (turboOn && this.boost > 0.15) { this.startBov(this.boost); this.boost *= 0.35; }
@@ -445,12 +455,12 @@ class EngineDSP {
       let guard = n + 1;
       while (this.ph >= evPhase[this.nextEv] && guard-- > 0) {
         const os = (this.ph - evPhase[this.nextEv]) / dp;
-        if (!(cut && r.next() < limSkip)) this.fire(this.nextEv, os, t, rpmE);
+        if (!(cut && r.next() < limSkip) && !(misfire > 0 && r.next() < misfire * (1 - t) * (1 - t))) this.fire(this.nextEv, os, t, rpmE);
         this.nextEv++;
         if (this.nextEv >= n) { this.nextEv = 0; this.ph -= 1; }
       }
       // ---- pulse voices ----
-      let pa = 0, pb = 0, ca = 0, cb = 0, ea = 0, eb = 0;
+      let pa = 0, pb = 0, ca = 0, cb = 0, ea = 0, eb = 0, ba = 0, bb = 0;
       for (let k = 0; k < voices.length; k++) {
         const v = voices[k];
         if (!v.active) continue;
@@ -466,10 +476,11 @@ class EngineDSP {
         if (harm > 0) { const cc = Math.cos(v.ph); s += harm * (s * cc + 0.3 * (3 * s - 4 * s * s * s)); }
         const e = v.env * a * fo * v.amp;
         const cl = v.clk * fo * r.bi(); v.clk *= v.cm;
-        if (v.bank) { pb += s * e; cb += cl; eb += e; } else { pa += s * e; ca += cl; ea += e; }
+        const bn = r.bi() * e * v.body;
+        if (v.bank) { pb += s * e; cb += cl; eb += e; bb += bn; } else { pa += s * e; ca += cl; ea += e; ba += bn; }
         v.env *= v.dm; v.t += 1;
       }
-      const xA = pa + f.clkA.run(ca), xB = pb + f.clkB.run(cb);
+      const xA = pa + f.clkA.run(ca) + f.bodyA.run(ba) * 2.2, xB = pb + f.clkB.run(cb) + f.bodyB.run(bb) * 2.2;
       const envSum = ea + eb;
       // ---- ENGINE (block / mechanical) ----
       let eng = f.engLP2.run(f.engLP.run(xA + xB) * 1.4);
@@ -483,10 +494,7 @@ class EngineDSP {
       // ---- EXHAUST ----
       // scream: tonal firing harmonics (enter before the shaper so they get rasp)
       let scr = 0;
-      if (scream > 0.0005) {
-        this.scrPh += (rpmE / 60 / rpc * n) * invSr * TAU; if (this.scrPh > TAU * 64) this.scrPh -= TAU * 64;
-        scr = (Math.sin(2 * this.scrPh) + 0.6 * Math.sin(3 * this.scrPh) + 0.35 * Math.sin(4 * this.scrPh)) * scream * 0.25 * (0.45 + 0.55 * Math.min(1, envSum));
-      }
+      if (scream > 0.0005) scr = f.scrBP.run(xA + xB) * scream * 1.6;
       const nA = f.nzA.run(r.bi()) * noiseAmt * (0.25 + Math.min(1.5, ea));
       let yA = this.combA.run(xA + nA, this.dA, this.fb, this.lpc) * this.combNorm;
       let yB = 0;
@@ -561,14 +569,13 @@ class EngineDSP {
         if (!b.active) continue;
         if (b.delay > 0) { b.delay--; continue; }
         if (b.t++ > b.len) { b.active = false; continue; }
-        if (b.kind === 0) { pc += r.bi() * b.nenv * b.amp; b.nenv *= b.nm; if (b.nenv < 1e-4) b.active = false; }
-        else {
+        {
           const fr = b.f + b.fd; b.fd *= b.sm; b.ph += fr * invSr * TAU;
           pbg += (Math.sin(b.ph) * b.env * 1.2 + r.bi() * b.nenv * 0.9) * b.amp;
           b.env *= b.dm; b.nenv *= b.nm; if (b.env < 1e-4) b.active = false;
         }
       }
-      const pop = f.popHP.run(f.popBP.run(pc) * 2.2 + Math.tanh(f.bangLP.run(pbg) * 2) * 0.8);
+      const pop = f.popHP.run(Math.tanh(f.bangLP.run(pbg + pc) * 2) * 0.8);
       oP[0][i] = pop * OUT; oP[1][i] = pop * OUT;
     }
     this.frame += N;

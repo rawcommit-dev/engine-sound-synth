@@ -200,7 +200,7 @@ export class EngineSynth extends EventTarget {
     } else if (s.mode === 'free') {
       const torque = 0.75 + 0.45 * Math.sin(Math.PI * clamp(t, 0, 1));
       const up = thrIn * torque * range / (1.25 * inertia);
-      const down = (1 - thrIn) * range / (2.1 * inertia) * (0.35 + 0.65 * clamp(t, 0, 1)) + 40;
+      const down = (1 - thrIn) * (range / (0.8 * inertia) * (0.45 + 0.55 * clamp(t, 0, 1)) + 250);
       s.rpm += (up - down) * dt;
       if (s.rpm < idle) s.rpm = idle;
       s.rpm = Math.min(s.rpm, lim + 20);

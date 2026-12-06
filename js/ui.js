@@ -21,7 +21,7 @@ function fillCars() {
     for (const [id, p] of Object.entries(PRESETS)) if (p.group === g) og.append(new Option(`${p.car} — ${p.engine.split(' · ')[0]}`, id));
     carSel.append(og);
   }
-  const og = document.createElement('optgroup'); og.label = 'Другое'; og.append(new Option('Свой (изменённый)', 'custom')); carSel.append(og);
+  const og = document.createElement('optgroup'); og.label = 'Other'; og.append(new Option('Custom (modified)', 'custom')); carSel.append(og);
 }
 fillCars();
 $('#presetIds').textContent = Object.keys(PRESETS).join(', ');
@@ -91,7 +91,7 @@ function markCustom() { if (!isCustom) { isCustom = true; carSel.value = 'custom
 function showPreset() {
   const id = synth.presetId; const p = PRESETS[id];
   isCustom = !p; carSel.value = p ? id : 'custom';
-  $('#carInfo').textContent = p ? `${p.engine}` : 'Пользовательские настройки';
+  $('#carInfo').textContent = p ? `${p.engine}` : 'Custom settings';
   syncControls();
 }
 synth.addEventListener('preset', showPreset);
@@ -102,19 +102,19 @@ for (const s of STEMS) {
   const d = document.createElement('div'); d.className = 'strip';
   d.innerHTML = `<div class="name">${STEM_LABELS[s]}</div><div class="meter"><i></i></div><input type="range" min="-30" max="6" step="0.5"><div class="db"></div><div class="ms"><button class="m" title="Mute">M</button><button class="s" title="Solo">S</button></div>`;
   const range = $('input', d), db = $('.db', d), m = $('.m', d), so = $('.s', d);
-  range.addEventListener('input', () => { synth.setStemGain(s, +range.value); db.textContent = `${(+range.value).toFixed(1)} дБ`; markCustom(); });
+  range.addEventListener('input', () => { synth.setStemGain(s, +range.value); db.textContent = `${(+range.value).toFixed(1)} dB`; markCustom(); });
   m.addEventListener('click', () => { m.classList.toggle('on'); synth.setStemMute(s, m.classList.contains('on')); });
   so.addEventListener('click', () => { so.classList.toggle('on'); synth.setStemSolo(s, so.classList.contains('on')); });
   strips[s] = { range, db, meter: $('.meter i', d) };
   mixer.append(d);
 }
-function syncMixer() { for (const s of STEMS) { const v = +synth.params['mix.' + s] || 0; strips[s].range.value = v; strips[s].db.textContent = `${v.toFixed(1)} дБ`; } }
+function syncMixer() { for (const s of STEMS) { const v = +synth.params['mix.' + s] || 0; strips[s].range.value = v; strips[s].db.textContent = `${v.toFixed(1)} dB`; } }
 
 // ---------- transport ----------
 const power = $('#power');
 async function togglePower() {
   if (synth.running) { await synth.stop(); } else { await synth.start(); }
-  power.textContent = synth.running ? '■ Заглушить' : '▶ Завести'; power.classList.toggle('on', synth.running);
+  power.textContent = synth.running ? '■ Stop engine' : '▶ Start engine'; power.classList.toggle('on', synth.running);
 }
 power.addEventListener('click', togglePower);
 const ensureOn = async () => { if (!synth.running) await togglePower(); };
@@ -171,25 +171,25 @@ function drawTach() {
   const st = synth.status, rpm = synth.running ? st.rpm || synth.sim.rpm : 0;
   tctx.clearRect(0, 0, W, H);
   tctx.beginPath(); tctx.arc(cx, cy, R, 0, Math.PI * 2); tctx.fillStyle = '#0a0c0f'; tctx.fill(); tctx.lineWidth = 2 * dpr; tctx.strokeStyle = '#2a2f38'; tctx.stroke();
-  tctx.lineWidth = 10 * dpr; tctx.strokeStyle = '#5a1a12'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(red), ang(max)); tctx.stroke();
+  tctx.lineWidth = 10 * dpr; tctx.strokeStyle = '#5a4210'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(red), ang(max)); tctx.stroke();
   tctx.strokeStyle = '#2a2f38'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(0), ang(red)); tctx.stroke();
-  tctx.strokeStyle = rpm >= red ? '#ff4d2e' : '#ffb020'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(0), ang(rpm)); tctx.stroke();
+  tctx.strokeStyle = rpm >= red ? '#ffb020' : '#14b8a6'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(0), ang(rpm)); tctx.stroke();
   tctx.fillStyle = '#e8eaed'; tctx.font = `${13 * dpr}px system-ui`; tctx.textAlign = 'center'; tctx.textBaseline = 'middle';
   for (let r = 0; r <= max; r += 1000) {
     const a = ang(r), c = Math.cos(a), s = Math.sin(a);
-    tctx.lineWidth = 2 * dpr; tctx.strokeStyle = r >= red ? '#ff4d2e' : '#9aa3ad';
+    tctx.lineWidth = 2 * dpr; tctx.strokeStyle = r >= red ? '#ffb020' : '#9aa3ad';
     tctx.beginPath(); tctx.moveTo(cx + c * (R - 24 * dpr), cy + s * (R - 24 * dpr)); tctx.lineTo(cx + c * (R - 34 * dpr), cy + s * (R - 34 * dpr)); tctx.stroke();
     tctx.fillText(String(r / 1000), cx + c * (R - 50 * dpr), cy + s * (R - 50 * dpr));
   }
   const a = ang(rpm);
-  tctx.strokeStyle = '#ff4d2e'; tctx.lineWidth = 4 * dpr; tctx.lineCap = 'round';
+  tctx.strokeStyle = '#e8eaed'; tctx.lineWidth = 4 * dpr; tctx.lineCap = 'round';
   tctx.beginPath(); tctx.moveTo(cx - Math.cos(a) * 16 * dpr, cy - Math.sin(a) * 16 * dpr); tctx.lineTo(cx + Math.cos(a) * (R - 30 * dpr), cy + Math.sin(a) * (R - 30 * dpr)); tctx.stroke();
   tctx.beginPath(); tctx.arc(cx, cy, 9 * dpr, 0, Math.PI * 2); tctx.fillStyle = '#1c2027'; tctx.fill();
   tctx.fillStyle = '#e8eaed'; tctx.font = `700 ${30 * dpr}px ui-monospace, Consolas, monospace`; tctx.fillText(String(Math.round(rpm / 10) * 10), cx, cy + R * 0.42);
-  tctx.font = `${11 * dpr}px system-ui`; tctx.fillStyle = '#9aa3ad'; tctx.fillText('об/мин ×1000', cx, cy - R * 0.32);
+  tctx.font = `${11 * dpr}px system-ui`; tctx.fillStyle = '#9aa3ad'; tctx.fillText('rpm ×1000', cx, cy - R * 0.32);
   const gear = synth.sim.mode === 'drive' ? String(synth.sim.gear) : 'N';
   tctx.font = `700 ${26 * dpr}px ui-monospace, Consolas, monospace`; tctx.fillStyle = '#ffb020'; tctx.fillText(gear, cx, cy + R * 0.66);
-  if (st.lim && synth.running) { tctx.font = `700 ${14 * dpr}px system-ui`; tctx.fillStyle = (performance.now() / 120 | 0) % 2 ? '#ff4d2e' : '#fff'; tctx.fillText('ОТСЕЧКА', cx, cy - R * 0.5); }
+  if (st.lim && synth.running) { tctx.font = `700 ${14 * dpr}px system-ui`; tctx.fillStyle = (performance.now() / 120 | 0) % 2 ? '#ffb020' : '#fff'; tctx.fillText('LIMITER', cx, cy - R * 0.5); }
   if (p['turbo.enabled'] === true || p['turbo.enabled'] === 'true') {
     const b = synth.running ? st.boost || 0 : 0;
     tctx.lineWidth = 6 * dpr; tctx.strokeStyle = '#2a2f38'; tctx.beginPath(); tctx.arc(cx, cy, R * 0.55, Math.PI * 0.15, Math.PI * 0.85); tctx.stroke();
@@ -199,20 +199,20 @@ function drawTach() {
   // throttle bar
   const thr = synth.running ? st.thr || 0 : 0;
   tctx.fillStyle = '#1c2027'; tctx.fillRect(cx - R * 0.35, cy + R * 0.82, R * 0.7, 5 * dpr);
-  tctx.fillStyle = '#35d07f'; tctx.fillRect(cx - R * 0.35, cy + R * 0.82, R * 0.7 * thr, 5 * dpr);
+  tctx.fillStyle = '#14b8a6'; tctx.fillRect(cx - R * 0.35, cy + R * 0.82, R * 0.7 * thr, 5 * dpr);
 }
 let tBuf, fBuf;
 const stemBuf = new Float32Array(512);
 function drawScope() {
   const dpr = fitCanvas(scope); const W = scope.width, H = scope.height;
   sctx.fillStyle = '#0a0c0f'; sctx.fillRect(0, 0, W, H);
-  const an = synth.analyser; if (!an || !synth.running) { sctx.fillStyle = '#9aa3ad'; sctx.font = `${12 * dpr}px system-ui`; sctx.fillText('нажмите «Завести» или пробел', 12 * dpr, H / 2); return; }
+  const an = synth.analyser; if (!an || !synth.running) { sctx.fillStyle = '#9aa3ad'; sctx.font = `${12 * dpr}px system-ui`; sctx.fillText('press “Start engine” or the space bar', 12 * dpr, H / 2); return; }
   if (!tBuf) { tBuf = new Float32Array(an.fftSize); fBuf = new Float32Array(an.frequencyBinCount); }
   an.getFloatFrequencyData(fBuf); an.getFloatTimeDomainData(tBuf);
   const sr = synth.ctx.sampleRate, lo = Math.log(30), hi = Math.log(12000);
   sctx.beginPath();
   for (let x = 0; x < W; x++) { const f = Math.exp(lo + (hi - lo) * x / W), bin = Math.min(fBuf.length - 1, Math.round(f / (sr / 2) * fBuf.length)); const y = H - clamp((fBuf[bin] + 100) / 90, 0, 1) * H; x ? sctx.lineTo(x, y) : sctx.moveTo(x, y); }
-  sctx.lineTo(W, H); sctx.lineTo(0, H); sctx.fillStyle = 'rgba(255,77,46,.22)'; sctx.fill();
+  sctx.lineTo(W, H); sctx.lineTo(0, H); sctx.fillStyle = 'rgba(20,184,166,.22)'; sctx.fill();
   sctx.beginPath(); sctx.strokeStyle = '#ffb020'; sctx.lineWidth = 1.5 * dpr;
   const n = Math.min(tBuf.length, 2048);
   for (let i = 0; i < n; i++) { const x = i / n * W, y = H / 2 - tBuf[i] * H * 0.45; i ? sctx.lineTo(x, y) : sctx.moveTo(x, y); }
@@ -236,9 +236,9 @@ const upList = $('#userPresets');
 function renderUserPresets() {
   const all = store.get('ess.userPresets', {}); upList.innerHTML = '';
   const names = Object.keys(all);
-  if (!names.length) { upList.innerHTML = '<li><span class="hint">Сохранённых пресетов пока нет.</span></li>'; return; }
+  if (!names.length) { upList.innerHTML = '<li><span class="hint">No saved presets yet.</span></li>'; return; }
   for (const n of names) {
-    const li = document.createElement('li'); li.innerHTML = '<span></span><button class="btn small">Загрузить</button><button class="btn small">Удалить</button>';
+    const li = document.createElement('li'); li.innerHTML = '<span></span><button class="btn small">Load</button><button class="btn small">Delete</button>';
     $('span', li).textContent = n;
     const [ld, del] = li.querySelectorAll('button');
     ld.addEventListener('click', () => synth.loadParams(all[n].params, all[n].base || 'custom'));
@@ -248,18 +248,18 @@ function renderUserPresets() {
 }
 renderUserPresets();
 $('#savePreset').addEventListener('click', () => {
-  const name = $('#presetName').value.trim() || `Пресет ${new Date().toLocaleString()}`;
+  const name = $('#presetName').value.trim() || `Preset ${new Date().toLocaleString()}`;
   const all = store.get('ess.userPresets', {}); all[name] = { params: synth.getParams(), base: PRESETS[synth.presetId] ? synth.presetId : 'custom' };
   store.set('ess.userPresets', all); renderUserPresets();
 });
 $('#saveJson').addEventListener('click', () => {
-  const name = ($('#presetName').value.trim() || synth.presetId || 'engine').replace(/[^\wа-яё-]+/gi, '_');
+  const name = ($('#presetName').value.trim() || synth.presetId || 'engine').replace(/[^\w-]+/g, '_');
   download(new Blob([JSON.stringify({ name, base: synth.presetId, params: synth.getParams() }, null, 2)], { type: 'application/json' }), `${name}.json`);
 });
 $('#loadJson').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
   try { const j = JSON.parse(await f.text()); synth.loadParams(j.params || j, 'custom'); $('#presetName').value = j.name || f.name.replace(/\.json$/, ''); }
-  catch (err) { alert('Не удалось прочитать JSON: ' + err.message); }
+  catch (err) { alert('Could not read JSON: ' + err.message); }
   e.target.value = '';
 });
 $('#resetPreset').addEventListener('click', () => { const id = PRESETS[carSel.value] ? carSel.value : store.get('ess.lastPreset', 'ford-mustang-gt'); synth.setPreset(PRESETS[id] ? id : 'ford-mustang-gt'); });
@@ -277,14 +277,14 @@ async function runExport() {
       rpmStep: +$('#exStep').value, rpmFrom: +$('#exFrom').value, gainDb: +$('#exGain').value,
       loads: { on: $('#exOn').checked, off: $('#exOff').checked }, stemLoops: $('#exStemLoops').checked, oneShots: $('#exShots').checked, stems: $('#exStems').checked,
       mute: synth.mute, solo: synth.solo, presetId: synth.presetId,
-      onProgress: (v, label) => { prog.value = v; stat.textContent = `Рендер: ${label} (${Math.round(v * 100)}%)`; },
+      onProgress: (v, label) => { prog.value = v; stat.textContent = `Rendering: ${label} (${Math.round(v * 100)}%)`; },
     };
     const { blob, manifest } = await exportPack(synth.getParams(), opts);
     const name = `engine_${PRESETS[synth.presetId] ? synth.presetId : 'custom'}_${opts.sr}.zip`;
     download(blob, name);
     window.lastExport = { blob, manifest, name };
-    stat.textContent = `Готово: ${name} · ${(blob.size / 1048576).toFixed(1)} МБ · ${manifest.loops.length} лупов, ${manifest.oneShots.length} one-shot, ${manifest.stems.length} стемов · ${((performance.now() - t0) / 1000).toFixed(1)} с`;
-  } catch (err) { console.error(err); stat.textContent = 'Ошибка экспорта: ' + err.message; }
+    stat.textContent = `Done: ${name} · ${(blob.size / 1048576).toFixed(1)} MB · ${manifest.loops.length} loops, ${manifest.oneShots.length} one-shots, ${manifest.stems.length} stems · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+  } catch (err) { console.error(err); stat.textContent = 'Export failed: ' + err.message; }
   finally { exporting = false; prog.hidden = true; btns.forEach((b) => (b.disabled = false)); }
 }
 $('#doExport').addEventListener('click', runExport);
