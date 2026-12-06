@@ -12,7 +12,7 @@ export const DEFAULTS = {
   // engine configuration
   'engine.layout': 'V8cross', 'engine.cylinders': 8, 'engine.strokes': 4, 'engine.rotary': false,
   'engine.firingOrder': '1-8-4-3-6-5-7-2', 'engine.bankA': '1,3,5,7', 'engine.intervals': '',
-  'engine.headerDelays': '', 'engine.headerSpread': 0, 'engine.cylVariance': 0.06,
+  'engine.headerDelays': '', 'engine.headerSpread': 0, 'engine.cylVariance': 0.06, 'engine.cylLevels': '',
   'engine.idle': 750, 'engine.redline': 6500, 'engine.limiter': 6700, 'engine.inertia': 1, 'engine.vtecRPM': 0,
   // combustion pulse
   'engine.basePitch': 45, 'engine.sweepStart': 2.6, 'engine.sweepTime': 30, 'engine.decay': 22, 'engine.overlap': 1.4,
@@ -105,6 +105,8 @@ export const PRESETS = {
     'pops.backfire': 0.35,
     'trans.ratios': '3.636, 2.375, 1.761, 1.346, 0.971, 0.756', 'trans.final': 3.9,
     'engine.bankInterval': 0.3, 'engine.body': 0.4,
+    'engine.headerDelays': '0, 4.5, 1.2, 6.5', 'engine.cylLevels': '1.2, 0.8, 1.05, 0.75', 'engine.basePitch': 52, 'engine.decay': 24, 'engine.body': 0.5, 'engine.idleRough': 1.2,
+    'exhaust.feedback': 0.15, 'exhaust.damping': 0.75, 'exhaust.resonatorFreq': 90, 'exhaust.resonatorGain': 4,
   }),
   'honda-s2000': P({ car: 'Honda S2000 (AP1)', engine: 'F20C · 2.0 I4 VTEC, 9000 rpm', group: 'Japan' }, 'I4', {
     'engine.idle': 900, 'engine.redline': 9000, 'engine.limiter': 9000, 'engine.inertia': 0.75, 'engine.vtecRPM': 6000,
@@ -281,7 +283,8 @@ export const SCHEMA = [
       r('engine.idleWobble', 'Idle rpm wander', 0, 80, 1, 'rpm'),
       r('engine.idleRough', 'Idle combustion roughness', 0, 5, 0.05, '×'),
       r('engine.sweepAdapt', 'Shrink pitch sweep when pulses overlap', 0, 1, 0.01, '', 'removes the synthetic “pew” on many-cylinder engines'),
-      tx('engine.headerDelays', 'Header delays per cylinder, ms', 'unequal headers, e.g. 0,1.9,0.5,2.7'),
+      tx('engine.headerDelays', 'Header delays per cylinder, ms', 'unequal headers, e.g. 0,4.5,1.2,6.5'),
+      tx('engine.cylLevels', 'Level per cylinder (×)', 'by cylinder number, e.g. 1.2,0.8,1.05,0.75 — boxer / V8 rumble'),
       r('engine.headerSpread', 'Random header spread', 0, 4, 0.05, 'ms'),
     ] },
     { title: 'Rev limiter', controls: [

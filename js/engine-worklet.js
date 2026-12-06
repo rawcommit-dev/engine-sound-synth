@@ -187,13 +187,14 @@ class EngineDSP {
     const hd = parseNums(P['engine.headerDelays']);
     const spread = this.num('engine.headerSpread', 0);
     const variance = this.num('engine.cylVariance', 0);
+    const cl = parseNums(P['engine.cylLevels']);
     const r2 = new Rng(4242);
     this.hdel = new Float64Array(cyl + 1); this.clev = new Float64Array(cyl + 1); this.cpit = new Float64Array(cyl + 1);
     const cylPitch = this.num('engine.cylPitch', 0.3);
     for (let c = 1; c <= cyl; c++) {
       const rv = r2.next(), rl = r2.bi();
       this.hdel[c] = (hd.length >= c ? hd[c - 1] : rv * spread) * 0.001 * sr;
-      this.clev[c] = 1 + variance * rl;
+      this.clev[c] = (cl.length >= c ? clamp(cl[c - 1], 0, 3) : 1) * (1 + variance * rl);
       this.cpit[c] = cylPitch * r2.bi();
     }
     if (this.nextEv >= n) { this.nextEv = 0; }
@@ -298,7 +299,8 @@ class EngineDSP {
     const cyl = this.evCyl[ev], bank = this.evBank[ev];
     const interval = this.revsPerCycle * 60 / (Math.max(rpm, 60) * this.n); // seconds between firings (avg)
     const jt = this.cfg.jitterT * interval * sr;
-    let delay = r.next() * 2 * jt + this.hdel[cyl] + (bank ? this.cfg.bankDelay : 0);
+    // header delays are physical (ms) but never push a pulse past the next firing (keeps order at high rpm)
+    let delay = r.next() * 2 * jt + Math.min(this.hdel[cyl], 0.6 * interval * sr) + (bank ? this.cfg.bankDelay : 0);
     v.active = true;
     v.t = overshoot - delay;
     v.bank = bank;
