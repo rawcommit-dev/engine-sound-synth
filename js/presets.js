@@ -17,7 +17,7 @@ export const DEFAULTS = {
   // combustion pulse
   'engine.basePitch': 45, 'engine.sweepStart': 2.6, 'engine.sweepTime': 30, 'engine.decay': 22, 'engine.overlap': 1.4,
   'engine.click': 0.35, 'engine.clickTone': 2500, 'engine.harmonics': 0.25, 'engine.bankInterval': 0.7, 'engine.pitchRise': 7,
-  'engine.jitterTime': 1.5, 'engine.jitterPitch': 1.5, 'engine.jitterAmp': 2.5, 'engine.body': 0.35, 'engine.cylPitch': 0.3, 'engine.misfire': 0,
+  'engine.jitterTime': 1.5, 'engine.jitterPitch': 1.5, 'engine.jitterAmp': 2.5, 'engine.body': 0.35, 'engine.cylPitch': 0.3, 'engine.misfire': 0, 'engine.sweepAdapt': 1, 'engine.idleWobble': 12, 'engine.idleRough': 1.5,
   'engine.mechanical': 0.12, 'engine.knock': 0, 'engine.knockFreq': 3200,
   // exhaust
   'exhaust.length': 2.2, 'exhaust.diameter': 63, 'exhaust.feedback': 0.5, 'exhaust.damping': 0.4, 'exhaust.muffler': 0.35,
@@ -82,7 +82,7 @@ export const PRESETS = {
     'turbo.enabled': true, 'turbo.twin': true, 'turbo.spoolRPM': 3800, 'turbo.lag': 0.9, 'turbo.whistleMin': 2200, 'turbo.whistleMax': 7500, 'turbo.bov': 'bov', 'turbo.bovTone': 2800, 'turbo.level': 0.7,
     'pops.backfire': 0.25, 'pops.crackle': 0.2,
     'trans.ratios': '3.827, 2.360, 1.685, 1.312, 1.000, 0.793', 'trans.final': 3.545,
-    'engine.body': 0.15, 'engine.cylPitch': 0,
+    'engine.body': 0.15, 'engine.cylPitch': 0, 'engine.sweepAdapt': 0, 'engine.idleWobble': 0, 'engine.idleRough': 0,
   }),
   'mazda-rx7-fd': P({ car: 'Mazda RX-7 (FD3S)', engine: '13B-REW · twin-rotor 2×654 cc, twin-turbo', group: 'Japan' }, 'R2', {
     'engine.idle': 850, 'engine.redline': 8000, 'engine.limiter': 8300, 'engine.inertia': 0.6,
@@ -113,7 +113,7 @@ export const PRESETS = {
     'dist.drive': 1.8, 'dist.rpmDrive': 2.5,
     'intake.level': 0.7, 'intake.honk': 0.7, 'intake.tone': 1000,
     'trans.ratios': '3.133, 2.045, 1.481, 1.161, 0.971, 0.811', 'trans.final': 4.1,
-    'engine.body': 0.15, 'engine.cylPitch': 0,
+    'engine.body': 0.15, 'engine.cylPitch': 0, 'engine.sweepAdapt': 0, 'engine.idleWobble': 0, 'engine.idleRough': 0,
   }),
   'honda-civic-type-r-ek9': P({ car: 'Honda Civic Type R (EK9)', engine: 'B16B · 1.6 I4 VTEC', group: 'Japan' }, 'I4', {
     'engine.idle': 900, 'engine.redline': 8400, 'engine.limiter': 8600, 'engine.inertia': 0.7, 'engine.vtecRPM': 5800,
@@ -121,7 +121,7 @@ export const PRESETS = {
     'exhaust.length': 2.0, 'exhaust.diameter': 57, 'exhaust.feedback': 0.5, 'exhaust.muffler': 0.4, 'exhaust.scream': 0.45, 'exhaust.screamStart': 0.7,
     'intake.level': 0.75, 'intake.honk': 0.75, 'intake.tone': 1050,
     'trans.ratios': '3.230, 2.105, 1.458, 1.107, 0.848', 'trans.final': 4.4,
-    'engine.body': 0.15, 'engine.cylPitch': 0,
+    'engine.body': 0.15, 'engine.cylPitch': 0, 'engine.sweepAdapt': 0, 'engine.idleWobble': 0, 'engine.idleRough': 0,
   }),
   'mazda-787b': P({ car: 'Mazda 787B (Le Mans 1991)', engine: 'R26B · 4-rotor', group: 'Japan' }, 'R4', {
     'engine.basePitch': 95, 'engine.decay': 6, 'engine.sweepStart': 2.0, 'engine.sweepTime': 9, 'engine.click': 0.8, 'engine.harmonics': 0.65, 'engine.pitchRise': 6,
@@ -147,6 +147,7 @@ export const PRESETS = {
     'pops.backfire': 0.7, 'pops.bangLevel': 0.9, 'pops.crackle': 0.5,
     'trans.ratios': '3.091, 2.105, 1.565, 1.241, 1.065, 0.939', 'trans.final': 3.4, 'trans.shiftTime': 160,
     'engine.bankInterval': 0.3, 'engine.body': 0.5, 'engine.cylPitch': 0.4, 'engine.decay': 14, 'engine.basePitch': 52, 'engine.sweepStart': 2.6, 'engine.harmonics': 0.25, 'engine.cylVariance': 0.1, 'engine.jitterTime': 2, 'engine.headerSpread': 0.6, 'exhaust.feedback': 0.35, 'exhaust.damping': 0.55, 'exhaust.muffler': 0.35, 'exhaust.scream': 0.35, 'dist.drive': 2.6, 'dist.asym': 0.2,
+    'engine.idle': 850, 'engine.body': 0.7, 'engine.sweepStart': 2.0, 'engine.basePitch': 48, 'engine.decay': 16, 'engine.overlap': 1.6, 'engine.harmonics': 0.15, 'engine.click': 0.25, 'engine.mechanical': 0.25, 'engine.idleWobble': 12, 'exhaust.feedback': 0.3, 'exhaust.muffler': 0.45, 'exhaust.resonatorFreq': 120, 'exhaust.resonatorGain': 3, 'intake.honk': 0.5, 'intake.tone': 600,
   }),
   'porsche-911-gt3': P({ car: 'Porsche 911 GT3 (991)', engine: '4.0 flat-6 · boxer, 9000 rpm', group: 'Europe' }, 'B6', {
     'engine.idle': 900, 'engine.redline': 9000, 'engine.limiter': 9000, 'engine.inertia': 0.7,
@@ -194,6 +195,7 @@ export const PRESETS = {
     'pops.crackle': 0.35, 'pops.backfire': 0.5,
     'trans.ratios': '3.66, 2.43, 1.69, 1.32, 1.00, 0.65', 'trans.final': 3.73,
     'engine.bankInterval': 0.7, 'engine.basePitch': 40, 'engine.decay': 28, 'engine.body': 0.55, 'engine.cylPitch': 0.5, 'engine.cylVariance': 0.14, 'engine.headerSpread': 1.2, 'engine.harmonics': 0.15, 'engine.click': 0.25, 'engine.jitterTime': 2.5, 'engine.jitterAmp': 5, 'exhaust.feedback': 0.35, 'exhaust.damping': 0.55, 'exhaust.muffler': 0.4, 'exhaust.resonatorFreq': 110, 'exhaust.resonatorGain': 4, 'dist.drive': 2.4, 'dist.asym': 0.25,
+    'exhaust.bankDelay': 0.8, 'engine.cylVariance': 0.18, 'engine.idleRough': 2.5, 'engine.idleWobble': 18,
   }),
   'dodge-challenger-hellcat': P({ car: 'Dodge Challenger SRT Hellcat', engine: '6.2 HEMI V8 · twin-screw supercharger', group: 'USA' }, 'V8cross', {
     'engine.idle': 700, 'engine.redline': 6200, 'engine.limiter': 6400, 'engine.inertia': 1.2,
@@ -276,6 +278,9 @@ export const SCHEMA = [
       r('engine.cylVariance', 'Cylinder-to-cylinder level', 0, 0.5, 0.01, ''),
       r('engine.cylPitch', 'Cylinder-to-cylinder pitch', 0, 2, 0.05, 'st'),
       r('engine.misfire', 'Misfires at idle (2T 4-stroking)', 0, 0.6, 0.01, ''),
+      r('engine.idleWobble', 'Idle rpm wander', 0, 80, 1, 'rpm'),
+      r('engine.idleRough', 'Idle combustion roughness', 0, 5, 0.05, '×'),
+      r('engine.sweepAdapt', 'Shrink pitch sweep when pulses overlap', 0, 1, 0.01, '', 'removes the synthetic “pew” on many-cylinder engines'),
       tx('engine.headerDelays', 'Header delays per cylinder, ms', 'unequal headers, e.g. 0,1.9,0.5,2.7'),
       r('engine.headerSpread', 'Random header spread', 0, 4, 0.05, 'ms'),
     ] },

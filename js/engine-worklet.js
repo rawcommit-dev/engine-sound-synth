@@ -304,7 +304,8 @@ class EngineDSP {
     v.bank = bank;
     const semis = (bank ? this.cfg.bankInterval : 0) + this.cpit[cyl] + this.cfg.pitchRise * this.c('pitch', t) + this.cfg.vtecSemis + this.cfg.jitterP * r.bi();
     v.f0 = this.cfg.basePitch * Math.pow(2, semis / 12);
-    v.fd = v.f0 * (this.cfg.sweepStart - 1);
+    const sepRaw = clamp(interval / (1.5 * this.cfg.sweepTime), 0.15, 1);
+    v.fd = v.f0 * (this.cfg.sweepStart - 1) * (1 - this.cfg.sweepAdapt * (1 - sepRaw));
     v.sm = Math.exp(-1 / (this.cfg.sweepTime * sr / 3));
     const decay = Math.min(this.cfg.decay, interval * this.cfg.overlap * 0.6);
     v.dm = Math.exp(-1 / (Math.max(0.0008, decay) * sr));
@@ -338,7 +339,7 @@ class EngineDSP {
     const vtecRpm = this.num('engine.vtecRPM', 0);
     const vt = vtecRpm > 0 ? smoothstep(vtecRpm - 120, vtecRpm + 120, this.rpmS) : 0;
     this.cfg = {
-      jitterT: this.num('engine.jitterTime', 1.5) / 100, jitterP: this.num('engine.jitterPitch', 1.5) / 100 * 17.3, jitterA: this.num('engine.jitterAmp', 2) / 100,
+      jitterT: this.num('engine.jitterTime', 1.5) / 100, jitterP: this.num('engine.jitterPitch', 1.5) / 100 * 17.3, jitterA: this.num('engine.jitterAmp', 2) / 100 * (1 + this.num('engine.idleRough', 0) * (1 - tb) * (1 - tb)), sweepAdapt: clamp(this.num('engine.sweepAdapt', 0), 0, 1),
       bankDelay: this.num('exhaust.bankDelay', 0) * 0.001 * sr, bankInterval: this.num('engine.bankInterval', 0),
       pitchRise: this.num('engine.pitchRise', 7), basePitch: this.num('engine.basePitch', 50), sweepStart: Math.max(1, this.num('engine.sweepStart', 2.5)),
       sweepTime: Math.max(0.001, this.num('engine.sweepTime', 30) / 1000), decay: Math.max(0.001, this.num('engine.decay', 20) / 1000),
@@ -424,6 +425,13 @@ class EngineDSP {
     const limActive = rpmT >= limRpm - 5 && thrT > 0.3 && this.rpmS > limRpm - 150;
     const limRate = this.num('lim.rate', 22), limDepth = clamp(this.num('lim.depth', 0.9), 0, 1), bounce = this.num('lim.bounce', 150);
     const limSkip = clamp(this.num('lim.skip', 0.6), 0, 1), duty = clamp(this.num('lim.duty', 0.45), 0.05, 0.95), limPops = this.num('pops.limiter', 0.3);
+    const wobAmt = this.num('engine.idleWobble', 0);
+    if (wobAmt > 0) {
+      this.wobT = (this.wobT || 0) - N / sr;
+      if (this.wobT <= 0) { this.wobTarget = r.bi(); this.wobT = 0.25 + 0.6 * r.next(); }
+      this.wob = (this.wob || 0) + ((this.wobTarget || 0) - (this.wob || 0)) * (1 - Math.exp(-N / sr / 0.35));
+    }
+    const wobOff = wobAmt > 0 ? wobAmt * this.wob * (1 - tb) * (1 - tb) : 0;
     const rpmTarget = Math.min(rpmT, limRpm);
     const kR = 1 - Math.exp(-1 / (0.025 * sr)), kT = 1 - Math.exp(-1 / (0.035 * sr)), kTrem = 1 - Math.exp(-1 / (0.0015 * sr));
     const bovMul = Math.exp(-1 / (sr * (0.25 + 0.3 * this.bovAmp))), bovAttK = 1 / (0.006 * sr);
@@ -438,7 +446,7 @@ class EngineDSP {
     for (let i = 0; i < N; i++) {
       this.rpmS += (rpmTarget - this.rpmS) * kR;
       this.thrS += (thrT - this.thrS) * kT;
-      rpmE = this.rpmS;
+      rpmE = this.rpmS + wobOff;
       let cut = false;
       if (limActive) {
         this.limPh += limRate * invSr; if (this.limPh >= 1) this.limPh -= 1;
