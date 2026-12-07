@@ -63,6 +63,13 @@
         <button id="flyby" class="btn small" title="Fly-by past the camera (F key)">Fly-by (Doppler)</button>
         <button id="quickExport" class="btn small accent">⬇ Export ZIP</button>
       </div>
+      <div class="row">
+        <label class="lbl inline" for="env">Place</label>
+        <select id="env"></select>
+        <label class="lbl inline" for="dist">Distance</label>
+        <input id="dist" type="range" min="1" max="200" step="0.5" value="6" class="dist" aria-label="Distance to the car">
+        <output id="distOut" class="hint">6 m</output>
+      </div>
       <canvas id="scope" class="scope" width="640" height="150" aria-label="Oscilloscope and spectrum"></canvas>
       <p class="hint">Space — throttle · ↑/↓ — gears · B — brake · F — fly-by. Sound is generated in real time, no recordings.</p>
     </div>

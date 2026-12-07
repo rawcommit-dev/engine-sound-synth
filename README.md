@@ -17,7 +17,8 @@ The trick comes from drum programming: take a kick drum and play the pattern ver
 3. **Audio-clock scheduling.** Firing frequency = rpm / 60 × cylinders / 2 for a 4-stroke (V8 at 1000 rpm ≈ 66.7 Hz). The AudioWorklet accumulates a continuous cycle phase and fires a pulse when the phase crosses the next event, with sub-sample offset. No timers, no frame-rate dependence, no clicks when rpm changes.
 4. **One knob drives everything.** `t = (rpm − idle) / (redline − idle)` feeds curves (linear, pow, smoothstep, exp or a table) for pulse pitch (+0…+7 semitones), a peaking EQ (800 Hz → 2.5 kHz, +0 → +6 dB), exhaust noise, distortion and the high-rpm scream above t ≈ 0.8. Throttle adds drive and low end; lift-off gets quieter and crackles.
 5. **Chain.** Pulses → exhaust waveguide per bank (comb filter from pipe length/diameter, muffler, resonator, straight pipe, X-pipe) → 4× oversampled tanh distortion → EQ → mix with noise, intake, turbo, supercharger and gearbox → compressor/limiter.
-6. **Rev limiter.** At t ≥ ~0.98: 15–30 Hz tremolo at 80–100 % depth, rpm bouncing in a ±100–200 rpm saw, skipped firings and pops.
+6. **The dirt around the tone.** A clean synth sounds like a drum machine; real engines are recognised by everything around the fundamental. Every firing burns a little differently (correlated cycle-to-cycle variation of pitch sweep, length, click and turbulence, strongest at idle), and the pulse shape follows load (harder and longer on throttle, softer and airier off it). Around it: alternator whine, injector ticking, timing-chain whir, fuel-pump hum, belt squeal on fast revs, panel rattle when the firing frequency hits a panel resonance, exhaust heat-shield ticks at idle and on lift-off, and a driveline lash clunk on throttle changes.
+7. **Rev limiter.** At t ≥ ~0.98: 15–30 Hz tremolo at 80–100 % depth, rpm bouncing in a ±100–200 rpm saw, skipped firings and pops.
 
 ![Deep settings: engine configuration, pulse, jitter, limiter](docs/settings.jpg)
 
@@ -28,8 +29,10 @@ The trick comes from drum programming: take a kick drum and play the pattern ver
 - **Pops & bangs:** decel pops that fade out after lift-off, backfire series, pops on shifts and on the limiter, anti-lag (ALS).
 - **Forced induction:** turbo (whistle grows with boost, spool rpm, lag, twin turbo, blow-off or flutter on lift-off), supercharger (Roots, twin-screw, centrifugal whine tied to rpm).
 - **Intake and transmission:** induction roar, VTEC-style cam switch, gear whine, straight-cut gearbox, shift clunk, shifts with ignition cut and rpm drop.
-- **Test bench:** big rpm slider, hold-to-rev **GAS** button (space bar) with flywheel inertia, drive mode with a gearbox (auto or ↑/↓), tachometer with boost and limiter, oscilloscope + spectrum, camera positions (outside / cabin / exhaust / engine bay) with filtering and reverb, Doppler fly-by (`F`).
-- **Stems:** engine, exhaust, intake, turbo, supercharger, transmission, pops — each with mute, solo and gain.
+- **Accessories & rattles:** alternator, injectors, timing chain, fuel pump, belt squeal, panel / trim rattle with its own resonance, exhaust hanger ticks, driveline lash. They get their own stem, so a game can mix them separately.
+- **Listener acoustics (live):** cabin resonances (fixed modes that boom when an engine harmonic passes through them), environments (open road with ground reflection, city street, tunnel, parking garage, race track, mountain road with echo) built from early reflections and a matching reverb tail, distance with inverse-distance level and air absorption. Camera and environment stay when you switch cars. Exports stay dry so your game engine can add its own space.
+- **Test bench:** big rpm slider, hold-to-rev **GAS** button (space bar) with flywheel inertia, drive mode with a gearbox (auto or ↑/↓), tachometer with boost and limiter, oscilloscope + spectrum, camera positions (outside / cabin / exhaust / engine bay), place and distance, Doppler fly-by (`F`).
+- **Stems:** engine, exhaust, intake, turbo, supercharger, transmission, pops, accessories & rattles — each with mute, solo and gain.
 - **Presets:** 16 car presets, your own presets in localStorage, JSON save and load.
 
 ### Car presets
@@ -64,7 +67,7 @@ loops/off/rpm_01000.wav …                  # off-load (lift-off)
 loops/limiter.wav
 loops/stems/<stem>/…                       # optional per-stem loops
 oneshots/blowoff.wav, backfire_series_*.wav, bang_*.wav, crackle.wav, shift_up.wav, shift_clunk.wav, rev_blip.wav
-stems/engine.wav … stems/pops.wav, stems/_mix.wav   # idle → full throttle → limiter → lift-off run
+stems/engine.wav … stems/chassis.wav, stems/_mix.wav   # idle → full throttle → limiter → lift-off run
 manifest.json
 ```
 
