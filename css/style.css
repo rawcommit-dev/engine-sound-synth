@@ -154,3 +154,19 @@ code { font-family: var(--mono); }
   .strip:nth-child(2n) { border-right: 0; }
   .strip:nth-last-child(-n+2) { border-bottom: 0; }
 }
+
+/* sticky dock with GAS while scrolling the settings */
+.dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 14px; padding: 8px max(14px, calc((100vw - 1240px) / 2 + 20px)); background: var(--sheet); border-top: 2px solid var(--ink); }
+body.docked main { padding-bottom: 86px; }
+.dock .btn.on { background: var(--sig); }
+.dock-car { font: 700 12px var(--mono); text-transform: uppercase; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.dock-rpm { flex: 1; min-width: 120px; display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 2px 8px; }
+.dock-rpm output { font: 700 24px/1 var(--mono); font-variant-numeric: tabular-nums; min-width: 4.5ch; text-align: right; }
+.dock-rpm span { font: 11px var(--mono); color: var(--dim); }
+.dock-rpm i { font: 700 10px var(--mono); font-style: normal; justify-self: start; padding: 2px 6px; visibility: hidden; background: var(--warn); }
+.dock-rpm i.on { visibility: visible; }
+.dock-bar { grid-column: 1 / -1; height: 6px; border: 1px solid var(--ink); background: var(--paper); }
+.dock-bar b { display: block; height: 100%; width: 0; background: var(--ink); }
+.dock-bar b.red { background: var(--warn); }
+.btn.gas.dock-gas { min-width: 130px; min-height: 58px; font-size: 20px; gap: 4px; }
+@media (max-width: 520px) { .dock-car { display: none; } .btn.gas.dock-gas { min-width: 100px; } body.docked main { padding-bottom: 80px; } }
