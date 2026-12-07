@@ -89,6 +89,7 @@ export const PRESETS = {
     'trans.ratios': '3.827, 2.360, 1.685, 1.312, 1.000, 0.793', 'trans.final': 3.545,
     'engine.body': 0.15, 'engine.cylPitch': 0, 'engine.sweepAdapt': 0, 'engine.idleWobble': 0, 'engine.idleRough': 0,
     'engine.cycleVar': 0.25, 'engine.loadShape': 0.4,
+    'pops.tone': 2000,
   }),
   'mazda-rx7-fd': P({ car: 'Mazda RX-7 (FD3S)', engine: '13B-REW · twin-rotor 2×654 cc, twin-turbo', group: 'Japan' }, 'R2', {
     'engine.idle': 850, 'engine.redline': 8000, 'engine.limiter': 8300, 'engine.inertia': 0.6,
@@ -101,6 +102,7 @@ export const PRESETS = {
     'trans.ratios': '3.483, 2.015, 1.391, 1.000, 0.719', 'trans.final': 4.1,
     'engine.body': 0.3,
     'acc.chain': 0,
+    'pops.tone': 3000,
   }),
   'subaru-impreza-sti': P({ car: 'Subaru Impreza WRX STI (GDB)', engine: 'EJ257 · 2.5 boxer-4 turbo, unequal headers', group: 'Japan' }, 'B4', {
     'engine.idle': 800, 'engine.redline': 6700, 'engine.limiter': 7000, 'engine.inertia': 1.0,
@@ -114,6 +116,7 @@ export const PRESETS = {
     'engine.bankInterval': 0.3, 'engine.body': 0.4,
     'engine.headerDelays': '0, 4.5, 1.2, 6.5', 'engine.cylLevels': '1.2, 0.8, 1.05, 0.75', 'engine.basePitch': 52, 'engine.decay': 24, 'engine.body': 0.5, 'engine.idleRough': 1.2,
     'exhaust.feedback': 0.15, 'exhaust.damping': 0.75, 'exhaust.resonatorFreq': 90, 'exhaust.resonatorGain': 4,
+    'pops.tone': 1700,
   }),
   'honda-s2000': P({ car: 'Honda S2000 (AP1)', engine: 'F20C · 2.0 I4 VTEC, 9000 rpm', group: 'Japan' }, 'I4', {
     'engine.idle': 900, 'engine.redline': 9000, 'engine.limiter': 9000, 'engine.inertia': 0.75, 'engine.vtecRPM': 6000,
@@ -124,6 +127,7 @@ export const PRESETS = {
     'trans.ratios': '3.133, 2.045, 1.481, 1.161, 0.971, 0.811', 'trans.final': 4.1,
     'engine.body': 0.15, 'engine.cylPitch': 0, 'engine.sweepAdapt': 0, 'engine.idleWobble': 0, 'engine.idleRough': 0,
     'engine.cycleVar': 0.25, 'engine.loadShape': 0.4,
+    'pops.tone': 2300,
   }),
   'honda-civic-type-r-ek9': P({ car: 'Honda Civic Type R (EK9)', engine: 'B16B · 1.6 I4 VTEC', group: 'Japan' }, 'I4', {
     'engine.idle': 900, 'engine.redline': 8400, 'engine.limiter': 8600, 'engine.inertia': 0.7, 'engine.vtecRPM': 5800,
@@ -133,6 +137,7 @@ export const PRESETS = {
     'trans.ratios': '3.230, 2.105, 1.458, 1.107, 0.848', 'trans.final': 4.4,
     'engine.body': 0.15, 'engine.cylPitch': 0, 'engine.sweepAdapt': 0, 'engine.idleWobble': 0, 'engine.idleRough': 0,
     'engine.cycleVar': 0.25, 'engine.loadShape': 0.4,
+    'pops.tone': 2400,
   }),
   'mazda-787b': P({ car: 'Mazda 787B (Le Mans 1991)', engine: 'R26B · 4-rotor', group: 'Japan' }, 'R4', {
     'engine.basePitch': 95, 'engine.decay': 6, 'engine.sweepStart': 2.0, 'engine.sweepTime': 9, 'engine.click': 0.8, 'engine.harmonics': 0.65, 'engine.pitchRise': 6,
@@ -141,6 +146,7 @@ export const PRESETS = {
     'pops.crackle': 0.6, 'pops.backfire': 0.6, 'trans.straightCut': true, 'trans.whine': 0.35, 'trans.ratios': '2.9, 2.0, 1.55, 1.25, 1.05', 'trans.shiftTime': 120,
     'engine.idle': 1500, 'engine.redline': 9000, 'engine.limiter': 9200, 'engine.inertia': 0.6,
     'acc.fuelPump': 0.7, 'acc.alternator': 0.1, 'acc.chain': 0, 'acc.injectors': 0.3, 'vib.panels': 0.6, 'vib.rattleTone': 1800, 'cabin.boom': 12, 'cabin.modes': '55, 90, 140, 210',
+    'pops.tone': 3200,
   }),
   'ferrari-458': P({ car: 'Ferrari 458 Italia', engine: 'F136 FB · 4.5 flat-plane V8, 9000 rpm', group: 'Europe' }, 'V8flat', {
     'engine.idle': 1000, 'engine.redline': 9000, 'engine.limiter': 9200, 'engine.inertia': 0.65,
@@ -160,6 +166,7 @@ export const PRESETS = {
     'exhaust.scream': 0.8, 'exhaust.screamStart': 0.5, 'exhaust.noise': 0.35, 'exhaust.noiseColor': 2600, 'exhaust.crossover': 0.35,
     'dist.drive': 2.2, 'dist.rpmDrive': 4, 'dist.asym': 0.3, 'eq.freqLo': 900, 'eq.freqHi': 2600, 'eq.gainHi': 9,
     'intake.level': 0.75, 'intake.tone': 1100, 'intake.honk': 0.55, 'intake.track': 0.8,
+    'pops.tone': 2600,
   }),
   'lamborghini-murcielago': P({ car: 'Lamborghini Murciélago LP640', engine: 'L539 · 6.5 V12', group: 'Europe' }, 'V12', {
     'engine.idle': 900, 'engine.redline': 8000, 'engine.limiter': 8250, 'engine.inertia': 1.0,
@@ -171,6 +178,7 @@ export const PRESETS = {
     'engine.bankInterval': 0.3, 'engine.body': 0.5, 'engine.cylPitch': 0.4, 'engine.decay': 14, 'engine.basePitch': 52, 'engine.sweepStart': 2.6, 'engine.harmonics': 0.25, 'engine.cylVariance': 0.1, 'engine.jitterTime': 2, 'engine.headerSpread': 0.6, 'exhaust.feedback': 0.35, 'exhaust.damping': 0.55, 'exhaust.muffler': 0.35, 'exhaust.scream': 0.35, 'dist.drive': 2.6, 'dist.asym': 0.2,
     'engine.idle': 850, 'engine.body': 0.7, 'engine.sweepStart': 2.0, 'engine.basePitch': 48, 'engine.decay': 16, 'engine.overlap': 1.6, 'engine.harmonics': 0.15, 'engine.click': 0.25, 'engine.mechanical': 0.25, 'engine.idleWobble': 12, 'exhaust.feedback': 0.3, 'exhaust.muffler': 0.45, 'exhaust.resonatorFreq': 120, 'exhaust.resonatorGain': 3, 'intake.honk': 0.5, 'intake.tone': 600,
     'acc.injectors': 0.35, 'acc.chain': 0.3,
+    'pops.tone': 1800,
   }),
   'porsche-911-gt3': P({ car: 'Porsche 911 GT3 (991)', engine: '4.0 flat-6 · boxer, 9000 rpm', group: 'Europe' }, 'B6', {
     'engine.idle': 900, 'engine.redline': 9000, 'engine.limiter': 9000, 'engine.inertia': 0.7,
@@ -181,6 +189,7 @@ export const PRESETS = {
     'trans.ratios': '3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84', 'trans.final': 3.97, 'trans.shiftTime': 70,
     'engine.bankInterval': 0.3, 'engine.body': 0.35, 'exhaust.feedback': 0.5,
     'acc.injectors': 0.35, 'acc.chain': 0.3,
+    'pops.tone': 2400,
   }),
   'audi-sport-quattro-s1': P({ car: 'Audi Sport quattro S1 E2 (Group B)', engine: '2.1 I5 turbo · anti-lag', group: 'Europe' }, 'I5', {
     'engine.basePitch': 58, 'engine.decay': 16, 'engine.sweepStart': 2.5, 'engine.harmonics': 0.35, 'engine.jitterTime': 2.5, 'engine.cylVariance': 0.1,
@@ -191,6 +200,7 @@ export const PRESETS = {
     'trans.straightCut': true, 'trans.whine': 0.5, 'trans.ratios': '2.9, 2.0, 1.5, 1.2, 0.98', 'trans.shiftTime': 110,
     'engine.idle': 1000, 'engine.redline': 8000, 'engine.limiter': 8200, 'engine.inertia': 0.8,
     'acc.fuelPump': 0.5, 'vib.panels': 0.6, 'vib.lash': 0.8, 'cabin.boom': 11,
+    'pops.tone': 2800,
   }),
   'harley-v-twin': P({ car: 'Harley-Davidson (V-twin)', engine: '45° V-twin · uneven 315°/405° firing', group: 'Motorcycles' }, 'VT45', {
     'engine.idle': 950, 'engine.redline': 5500, 'engine.limiter': 5600, 'engine.inertia': 1.3,
@@ -202,6 +212,7 @@ export const PRESETS = {
     'trans.whine': 0.1, 'trans.ratios': '3.34, 2.31, 1.72, 1.39, 1.19, 1.0', 'trans.final': 3.3,
     'engine.idle': 900, 'engine.bankInterval': 0.5, 'engine.basePitch': 32, 'engine.sweepStart': 3.4, 'engine.sweepTime': 55, 'engine.decay': 45, 'engine.overlap': 1.1, 'engine.body': 0.8, 'engine.click': 0.2, 'engine.harmonics': 0.3, 'engine.cylPitch': 0.6, 'engine.cylVariance': 0.15, 'engine.jitterTime': 4, 'engine.jitterAmp': 8, 'engine.mechanical': 0.4, 'engine.pitchRise': 5, 'exhaust.length': 1.8, 'exhaust.feedback': 0.3, 'exhaust.damping': 0.6, 'exhaust.muffler': 0.45, 'exhaust.resonatorFreq': 95, 'exhaust.resonatorGain': 6, 'exhaust.noise': 0.15, 'exhaust.scream': 0, 'dist.drive': 3, 'dist.asym': 0.35, 'eq.freqHi': 1500, 'eq.gainHi': 3, 'intake.honk': 0.6, 'intake.tone': 400, 'pops.crackle': 0.25, 'pops.backfire': 0.4,
     'vib.panels': 0, 'cabin.boom': 0, 'vib.lash': 0.6, 'acc.alternator': 0.1, 'acc.fuelPump': 0, 'acc.chain': 0.1, 'vib.exhaust': 0.2, 'engine.cycleVar': 0.6,
+    'pops.tone': 1200,
   }),
   'honda-cr250r': P({ car: 'Honda CR250R (motocross)', engine: '249 cc 2T · single-cylinder two-stroke', group: 'Motorcycles' }, 'S1T2', {
     'engine.idle': 1500, 'engine.redline': 9000, 'engine.limiter': 9500, 'engine.inertia': 0.35,
@@ -212,6 +223,7 @@ export const PRESETS = {
     'intake.level': 0.4, 'pops.crackle': 0.4, 'trans.whine': 0.1, 'trans.ratios': '2.0, 1.6, 1.33, 1.13, 0.96', 'trans.final': 4,
     'engine.idle': 1350, 'engine.basePitch': 120, 'engine.decay': 12, 'engine.overlap': 1.6, 'engine.sweepStart': 1.8, 'engine.sweepTime': 10, 'engine.click': 0.35, 'engine.body': 0.6, 'engine.harmonics': 0.6, 'engine.misfire': 0.25, 'engine.jitterTime': 5, 'engine.jitterAmp': 10, 'exhaust.expansion': 0.6, 'exhaust.expansionPeak': 0.75, 'exhaust.feedback': 0.45, 'exhaust.noise': 0.35, 'dist.drive': 2.5, 'pops.crackle': 0.2,
     'vib.panels': 0, 'cabin.boom': 0, 'vib.lash': 0.6, 'acc.alternator': 0, 'acc.fuelPump': 0, 'acc.chain': 0, 'acc.injectors': 0, 'acc.belt': 0, 'vib.exhaust': 0.15, 'engine.cycleVar': 0.7,
+    'pops.tone': 2800,
   }),
   'ford-mustang-gt': P({ car: 'Ford Mustang GT (S550)', engine: '5.0 Coyote · V8 cross-plane', group: 'USA' }, 'V8cross', {
     'engine.firingOrder': '1-5-4-8-6-3-7-2', 'engine.bankA': '1,2,3,4',
@@ -223,6 +235,7 @@ export const PRESETS = {
     'trans.ratios': '3.66, 2.43, 1.69, 1.32, 1.00, 0.65', 'trans.final': 3.73,
     'engine.bankInterval': 0.7, 'engine.basePitch': 40, 'engine.decay': 28, 'engine.body': 0.55, 'engine.cylPitch': 0.5, 'engine.cylVariance': 0.14, 'engine.headerSpread': 1.2, 'engine.harmonics': 0.15, 'engine.click': 0.25, 'engine.jitterTime': 2.5, 'engine.jitterAmp': 5, 'exhaust.feedback': 0.35, 'exhaust.damping': 0.55, 'exhaust.muffler': 0.4, 'exhaust.resonatorFreq': 110, 'exhaust.resonatorGain': 4, 'dist.drive': 2.4, 'dist.asym': 0.25,
     'exhaust.bankDelay': 0.8, 'engine.cylVariance': 0.18, 'engine.idleRough': 2.5, 'engine.idleWobble': 18,
+    'pops.tone': 1500,
   }),
   'dodge-challenger-hellcat': P({ car: 'Dodge Challenger SRT Hellcat', engine: '6.2 HEMI V8 · twin-screw supercharger', group: 'USA' }, 'V8cross', {
     'engine.idle': 700, 'engine.redline': 6200, 'engine.limiter': 6400, 'engine.inertia': 1.2,
@@ -234,6 +247,7 @@ export const PRESETS = {
     'trans.ratios': '4.71, 3.14, 2.11, 1.67, 1.29, 1.00, 0.84, 0.67', 'trans.final': 2.62, 'trans.shiftTime': 200,
     'engine.bankInterval': 0.8, 'engine.body': 0.55, 'engine.cylPitch': 0.5, 'engine.cylVariance': 0.12, 'engine.headerSpread': 1.0, 'exhaust.feedback': 0.35, 'exhaust.damping': 0.55, 'dist.asym': 0.25,
     'acc.belt': 0.35, 'acc.alternator': 0.3,
+    'pops.tone': 1400,
   }),
   'ford-f250-powerstroke': P({ car: 'Ford F-250 Super Duty', engine: '6.7 Power Stroke · V8 turbo-diesel', group: 'USA' }, 'V8cross', {
     'engine.firingOrder': '1-2-7-3-4-5-6-8', 'engine.bankA': '1,2,3,4',
@@ -257,6 +271,7 @@ export const PRESETS = {
     'trans.ratios': '3.231, 2.188, 1.609, 1.233, 1.000, 0.794', 'trans.final': 4.3, 'trans.shiftTime': 150,
     'engine.bankInterval': 0.4, 'engine.body': 0.3, 'exhaust.feedback': 0.5,
     'acc.injectors': 0.35, 'acc.chain': 0.3,
+    'pops.tone': 2500,
   }),
 };
 

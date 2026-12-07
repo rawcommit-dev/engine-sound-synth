@@ -142,6 +142,7 @@ class EngineDSP {
     this.status = { rpm: 0, boost: 0, t: 0, lim: false };
     const combLen = Math.ceil(sr * 0.06) + 4;
     this.combA = new Comb(combLen); this.combB = new Comb(combLen); this.combP = new Comb(combLen);
+    this.combA2 = new Comb(combLen * 2); this.combB2 = new Comb(combLen * 2); this.exW = 0; this.exWT = 0; this.exWTarget = 0;
     this.popChain = 0;
     this.shA = new Shaper(); this.shB = new Shaper();
     const bq = () => new Biquad();
@@ -214,6 +215,7 @@ class EngineDSP {
     const straight = this.bool('exhaust.straight');
     this.fb = -clamp(this.num('exhaust.feedback', 0.5) * (straight ? 1.12 : 1), 0, 0.97);
     this.combNorm = (1 - Math.abs(this.fb) * 0.6) * Math.sqrt(diam / 60);
+    this.exNorm = 1;
     const F = this.num('dist.oversample', 4) | 0;
     this.shA.setup(F >= 4 ? 4 : F >= 2 ? 2 : 1, sr); this.shB.setup(this.shA.F, sr);
     const f = this.f;
@@ -488,6 +490,13 @@ class EngineDSP {
       this.wob = (this.wob || 0) + ((this.wobTarget || 0) - (this.wob || 0)) * (1 - Math.exp(-N / sr / 0.35));
     }
     const wobOff = wobAmt > 0 ? wobAmt * this.wob * (1 - tb) * (1 - tb) : 0;
+    // exhaust pipe: gas temperature (load, rpm) changes the speed of sound, turbulence wobbles it a little —
+    // so the pipe resonances move like in a real pipe instead of sitting still like a comb filter
+    this.exWT -= N / sr; if (this.exWT <= 0) { this.exWTarget = r.bi(); this.exWT = 0.08 + 0.25 * r.next(); }
+    this.exW += (this.exWTarget - this.exW) * (1 - Math.exp(-N / sr / 0.12));
+    const tempK = (1 + 0.004 * this.exW) / (0.9 + 0.1 * load + 0.12 * tb);
+    const dAe = this.dA * tempK, dBe = this.dB * tempK;
+    const fb2 = this.fb * 0.8;
     const rpmTarget = Math.min(rpmT, limRpm);
     const kR = 1 - Math.exp(-1 / (0.025 * sr)), kT = 1 - Math.exp(-1 / (0.035 * sr)), kTrem = 1 - Math.exp(-1 / (0.0015 * sr));
     const bovMul = Math.exp(-1 / (sr * (0.25 + 0.3 * this.bovAmp))), bovAttK = 1 / (0.006 * sr);
@@ -560,11 +569,13 @@ class EngineDSP {
       let scr = 0;
       if (scream > 0.0005) scr = f.scrBP.run(xA + xB) * scream * 1.6;
       const nA = f.nzA.run(r.bi()) * noiseAmt * (0.25 + Math.min(1.5, ea));
-      let yA = this.combA.run(xA + nA, this.dA, this.fb, this.lpc) * this.combNorm;
+      const inA = xA + nA; // direct path + two pipe sections of different length (diffuse, less 'robotic' resonance)
+      let yA = (inA * 0.55 + (this.combA.run(inA, dAe, this.fb, this.lpc) + this.combA2.run(inA, dAe * 1.37, fb2, this.lpc)) * 0.5) * this.combNorm * this.exNorm;
       let yB = 0;
       if (this.dual) {
         const nB = f.nzB.run(r.bi()) * noiseAmt * (0.25 + Math.min(1.5, eb));
-        yB = this.combB.run(xB + nB, this.dB, this.fb, this.lpc) * this.combNorm;
+        const inB = xB + nB;
+        yB = (inB * 0.55 + (this.combB.run(inB, dBe, this.fb, this.lpc) + this.combB2.run(inB, dBe * 1.41, fb2, this.lpc)) * 0.5) * this.combNorm * this.exNorm;
       } else { yA += xB; }
       const mA = yA * (1 - cross) + yB * cross + scr, mB = yB * (1 - cross) + yA * cross + scr;
       let sA = this.shA.run(mA * 0.8, drive, asym) * makeup;

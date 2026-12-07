@@ -118,6 +118,7 @@ const power = $('#power');
 async function togglePower() {
   if (synth.running) { await synth.stop(); } else { await synth.start(); }
   power.textContent = synth.running ? 'Stop engine' : 'Start engine'; power.classList.toggle('on', synth.running);
+  $('#dockPower').textContent = synth.running ? 'Stop' : 'Start'; $('#dockPower').classList.toggle('on', synth.running);
 }
 power.addEventListener('click', togglePower);
 const ensureOn = async () => { if (!synth.running) await togglePower(); };
@@ -136,8 +137,15 @@ rpmIn.addEventListener('input', () => { synth.setThrottle(null); synth.setRPM(Ma
 
 const gasBtn = $('#gas'), pedal = $('#pedal');
 pedal.addEventListener('input', () => { $('#pedalOut').textContent = pedal.value + '%'; synth.sim.pedal = pedal.value / 100; });
-const gasOn = () => { ensureOn(); synth.gas(true, pedal.value / 100); gasBtn.classList.add('active'); };
-const gasOff = () => { synth.gas(false); gasBtn.classList.remove('active'); };
+const dockGas = $('#dockGas');
+const gasOn = () => { ensureOn(); synth.gas(true, pedal.value / 100); gasBtn.classList.add('active'); dockGas.classList.add('active'); };
+const gasOff = () => { synth.gas(false); gasBtn.classList.remove('active'); dockGas.classList.remove('active'); };
+dockGas.addEventListener('pointerdown', (e) => { e.preventDefault(); dockGas.setPointerCapture(e.pointerId); gasOn(); });
+dockGas.addEventListener('pointerup', gasOff); dockGas.addEventListener('pointercancel', gasOff);
+$('#dockPower').addEventListener('click', togglePower);
+// show the dock once the main controls scroll out of view
+function updateDock() { const off = $('.gas-row').getBoundingClientRect().bottom < 0; $('#dock').hidden = !off; document.body.classList.toggle('docked', off); }
+addEventListener('scroll', updateDock, { passive: true }); addEventListener('resize', updateDock); updateDock();
 gasBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); gasBtn.setPointerCapture(e.pointerId); gasOn(); });
 gasBtn.addEventListener('pointerup', gasOff); gasBtn.addEventListener('pointercancel', gasOff);
 $('#up').addEventListener('click', () => synth.shift(1));
@@ -160,6 +168,8 @@ $('#camera').addEventListener('change', () => syncPlace('env.'));
 syncPlace();
 $('#flyby').addEventListener('click', async () => { await ensureOn(); synth.flyby(); });
 
+// a changed dropdown gives focus back to the page, so the space bar keeps working as GAS
+document.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.blur(); });
 const typing = (e) => /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox';
 window.addEventListener('keydown', (e) => {
   if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -267,6 +277,12 @@ function drawScope() {
 function frame() {
   const rpm = synth.running ? synth.status.rpm || synth.sim.rpm : 0;
   rpmOut.textContent = Math.round(rpm);
+  if (!$('#dock').hidden) {
+    const p = synth.params, mx = +p['engine.limiter'] || 7000;
+    $('#dockRpm').textContent = Math.round(rpm); $('#dockBar').style.width = clamp(rpm / mx, 0, 1) * 100 + '%';
+    $('#dockBar').classList.toggle('red', rpm >= +p['engine.redline']); $('#dockLim').classList.toggle('on', !!(synth.status.lim && synth.running));
+    $('#dockCar').textContent = carSel.value === 'custom' ? 'Custom' : (PRESETS[carSel.value]?.car || '');
+  }
   if (!dragging && synth.running && (synth.sim.gas || !synth.sim.external || synth.sim.mode === 'drive')) rpmIn.value = rpm;
   if (synth.sim.mode === 'drive') $('#gearOut').textContent = synth.sim.gear;
   drawTach(); drawScope();
