@@ -117,7 +117,7 @@ function syncMixer() { for (const s of STEMS) { const v = +synth.params['mix.' +
 const power = $('#power');
 async function togglePower() {
   if (synth.running) { await synth.stop(); } else { await synth.start(); }
-  power.textContent = synth.running ? '■ Stop engine' : '▶ Start engine'; power.classList.toggle('on', synth.running);
+  power.textContent = synth.running ? 'Stop engine' : 'Start engine'; power.classList.toggle('on', synth.running);
 }
 power.addEventListener('click', togglePower);
 const ensureOn = async () => { if (!synth.running) await togglePower(); };
@@ -178,61 +178,89 @@ window.addEventListener('keyup', (e) => {
 const tach = $('#tach'), tctx = tach.getContext('2d');
 const scope = $('#scope'), sctx = scope.getContext('2d');
 function fitCanvas(c) { const r = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } return dpr; }
+const INK = '#121212', SHEET = '#f4f3ee', PAPER = '#e9e7e0', DIM = '#67655e', SIG = '#ffc800', WARN = '#ff8a00', BOOST = '#1f4fd6';
+const MONO = '"JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace';
 function drawTach() {
-  const dpr = fitCanvas(tach); const W = tach.width, H = tach.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 8 * dpr;
-  const p = synth.params, idle = +p['engine.idle'], red = +p['engine.redline'], lim = +p['engine.limiter'];
+  const dpr = fitCanvas(tach); const W = tach.width, H = tach.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 6 * dpr;
+  const p = synth.params, red = +p['engine.redline'], lim = +p['engine.limiter'];
   const max = Math.ceil((lim + 300) / 1000) * 1000;
   const a0 = Math.PI * 0.75, span = Math.PI * 1.5, ang = (r) => a0 + span * clamp(r / max, 0, 1);
   const st = synth.status, rpm = synth.running ? st.rpm || synth.sim.rpm : 0;
+  const P = (a, r) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
   tctx.clearRect(0, 0, W, H);
-  tctx.beginPath(); tctx.arc(cx, cy, R, 0, Math.PI * 2); tctx.fillStyle = '#0a0c0f'; tctx.fill(); tctx.lineWidth = 2 * dpr; tctx.strokeStyle = '#2a2f38'; tctx.stroke();
-  tctx.lineWidth = 10 * dpr; tctx.strokeStyle = '#5a4210'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(red), ang(max)); tctx.stroke();
-  tctx.strokeStyle = '#2a2f38'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(0), ang(red)); tctx.stroke();
-  tctx.strokeStyle = rpm >= red ? '#ffb020' : '#14b8a6'; tctx.beginPath(); tctx.arc(cx, cy, R - 14 * dpr, ang(0), ang(rpm)); tctx.stroke();
-  tctx.fillStyle = '#e8eaed'; tctx.font = `${13 * dpr}px system-ui`; tctx.textAlign = 'center'; tctx.textBaseline = 'middle';
-  for (let r = 0; r <= max; r += 1000) {
-    const a = ang(r), c = Math.cos(a), s = Math.sin(a);
-    tctx.lineWidth = 2 * dpr; tctx.strokeStyle = r >= red ? '#ffb020' : '#9aa3ad';
-    tctx.beginPath(); tctx.moveTo(cx + c * (R - 24 * dpr), cy + s * (R - 24 * dpr)); tctx.lineTo(cx + c * (R - 34 * dpr), cy + s * (R - 34 * dpr)); tctx.stroke();
-    tctx.fillText(String(r / 1000), cx + c * (R - 50 * dpr), cy + s * (R - 50 * dpr));
+  // face
+  tctx.beginPath(); tctx.arc(cx, cy, R, 0, Math.PI * 2); tctx.fillStyle = SHEET; tctx.fill();
+  tctx.lineWidth = 2 * dpr; tctx.strokeStyle = INK; tctx.stroke();
+  tctx.beginPath(); tctx.arc(cx, cy, R - 6 * dpr, 0, Math.PI * 2); tctx.lineWidth = 1 * dpr; tctx.stroke();
+  // redline zone: hatched band
+  const rIn = R - 30 * dpr, rOut = R - 12 * dpr;
+  tctx.save(); tctx.beginPath(); tctx.arc(cx, cy, rOut, ang(red), ang(max)); tctx.arc(cx, cy, rIn, ang(max), ang(red), true); tctx.closePath();
+  tctx.fillStyle = WARN; tctx.fill(); tctx.clip();
+  tctx.strokeStyle = INK; tctx.lineWidth = 2 * dpr;
+  for (let k = -W; k < W * 2; k += 9 * dpr) { tctx.beginPath(); tctx.moveTo(k, 0); tctx.lineTo(k + H, H); tctx.stroke(); }
+  tctx.restore();
+  // live rpm strip
+  tctx.beginPath(); tctx.arc(cx, cy, (rIn + rOut) / 2, ang(0), ang(rpm)); tctx.lineWidth = 5 * dpr; tctx.strokeStyle = rpm >= red ? INK : SIG; tctx.lineCap = 'butt'; tctx.stroke();
+  // ticks
+  tctx.strokeStyle = INK; tctx.fillStyle = INK; tctx.textAlign = 'center'; tctx.textBaseline = 'middle';
+  tctx.font = `700 ${14 * dpr}px ${MONO}`;
+  for (let r = 0; r <= max; r += 250) {
+    const a = ang(r), major = r % 1000 === 0, half = r % 500 === 0;
+    const [x1, y1] = P(a, rOut), [x2, y2] = P(a, rOut - (major ? 22 : half ? 13 : 8) * dpr);
+    tctx.lineWidth = (major ? 3 : 1.2) * dpr; tctx.beginPath(); tctx.moveTo(x1, y1); tctx.lineTo(x2, y2); tctx.stroke();
+    if (major) { const [tx, ty] = P(a, rOut - 38 * dpr); tctx.fillText(String(r / 1000), tx, ty); }
   }
-  const a = ang(rpm);
-  tctx.strokeStyle = '#e8eaed'; tctx.lineWidth = 4 * dpr; tctx.lineCap = 'round';
-  tctx.beginPath(); tctx.moveTo(cx - Math.cos(a) * 16 * dpr, cy - Math.sin(a) * 16 * dpr); tctx.lineTo(cx + Math.cos(a) * (R - 30 * dpr), cy + Math.sin(a) * (R - 30 * dpr)); tctx.stroke();
-  tctx.beginPath(); tctx.arc(cx, cy, 9 * dpr, 0, Math.PI * 2); tctx.fillStyle = '#1c2027'; tctx.fill();
-  tctx.fillStyle = '#e8eaed'; tctx.font = `700 ${30 * dpr}px ui-monospace, Consolas, monospace`; tctx.fillText(String(Math.round(rpm / 10) * 10), cx, cy + R * 0.42);
-  tctx.font = `${11 * dpr}px system-ui`; tctx.fillStyle = '#9aa3ad'; tctx.fillText('rpm ×1000', cx, cy - R * 0.32);
-  const gear = synth.sim.mode === 'drive' ? String(synth.sim.gear) : 'N';
-  tctx.font = `700 ${26 * dpr}px ui-monospace, Consolas, monospace`; tctx.fillStyle = '#ffb020'; tctx.fillText(gear, cx, cy + R * 0.66);
-  if (st.lim && synth.running) { tctx.font = `700 ${14 * dpr}px system-ui`; tctx.fillStyle = (performance.now() / 120 | 0) % 2 ? '#ffb020' : '#fff'; tctx.fillText('LIMITER', cx, cy - R * 0.5); }
+  tctx.font = `${10 * dpr}px ${MONO}`; tctx.fillStyle = DIM; tctx.fillText('RPM × 1000', cx, cy - R * 0.3);
+  // boost
   if (p['turbo.enabled'] === true || p['turbo.enabled'] === 'true') {
     const b = synth.running ? st.boost || 0 : 0;
-    tctx.lineWidth = 6 * dpr; tctx.strokeStyle = '#2a2f38'; tctx.beginPath(); tctx.arc(cx, cy, R * 0.55, Math.PI * 0.15, Math.PI * 0.85); tctx.stroke();
-    tctx.strokeStyle = '#4da3ff'; tctx.beginPath(); tctx.arc(cx, cy, R * 0.55, Math.PI * 0.85, Math.PI * 0.85 - Math.PI * 0.7 * b, true); tctx.stroke();
-    tctx.font = `${10 * dpr}px system-ui`; tctx.fillStyle = '#4da3ff'; tctx.fillText('BOOST', cx, cy + R * 0.2);
+    tctx.lineWidth = 6 * dpr; tctx.strokeStyle = PAPER; tctx.beginPath(); tctx.arc(cx, cy, R * 0.5, Math.PI * 0.15, Math.PI * 0.85); tctx.stroke();
+    tctx.strokeStyle = BOOST; tctx.beginPath(); tctx.arc(cx, cy, R * 0.5, Math.PI * 0.85, Math.PI * 0.85 - Math.PI * 0.7 * b, true); tctx.stroke();
+    tctx.font = `700 ${9 * dpr}px ${MONO}`; tctx.fillStyle = BOOST; tctx.fillText('BOOST', cx, cy + R * 0.18);
   }
+  // digital readout + gear
+  const bw = R * 0.62, bh = 30 * dpr, by = cy + R * 0.34;
+  tctx.fillStyle = INK; tctx.fillRect(cx - bw / 2, by, bw, bh);
+  tctx.fillStyle = SIG; tctx.font = `700 ${20 * dpr}px ${MONO}`; tctx.fillText(String(Math.round(rpm / 10) * 10).padStart(5, ' '), cx, by + bh / 2 + 1);
+  const gear = synth.sim.mode === 'drive' ? String(synth.sim.gear) : 'N', gs = 30 * dpr;
+  tctx.fillStyle = SIG; tctx.fillRect(cx - gs / 2, by + bh + 8 * dpr, gs, gs); tctx.lineWidth = 2 * dpr; tctx.strokeStyle = INK; tctx.strokeRect(cx - gs / 2, by + bh + 8 * dpr, gs, gs);
+  tctx.fillStyle = INK; tctx.font = `700 ${18 * dpr}px ${MONO}`; tctx.fillText(gear, cx, by + bh + 8 * dpr + gs / 2 + 1);
+  if (st.lim && synth.running) {
+    const on = (performance.now() / 110 | 0) % 2, lw = R * 0.62, lh = 22 * dpr, ly = cy - R * 0.56;
+    tctx.fillStyle = on ? WARN : INK; tctx.fillRect(cx - lw / 2, ly, lw, lh);
+    tctx.fillStyle = on ? INK : WARN; tctx.font = `700 ${12 * dpr}px ${MONO}`; tctx.fillText('LIMITER', cx, ly + lh / 2 + 1);
+  }
+  // needle
+  const a = ang(rpm), [nx, ny] = P(a, rOut - 4 * dpr), [bx, by2] = P(a + Math.PI, 18 * dpr);
+  tctx.strokeStyle = INK; tctx.lineWidth = 3 * dpr; tctx.lineCap = 'square';
+  tctx.beginPath(); tctx.moveTo(bx, by2); tctx.lineTo(nx, ny); tctx.stroke();
+  tctx.beginPath(); tctx.arc(cx, cy, 8 * dpr, 0, Math.PI * 2); tctx.fillStyle = INK; tctx.fill();
+  tctx.beginPath(); tctx.arc(cx, cy, 3 * dpr, 0, Math.PI * 2); tctx.fillStyle = SIG; tctx.fill();
   // throttle bar
-  const thr = synth.running ? st.thr || 0 : 0;
-  tctx.fillStyle = '#1c2027'; tctx.fillRect(cx - R * 0.35, cy + R * 0.82, R * 0.7, 5 * dpr);
-  tctx.fillStyle = '#14b8a6'; tctx.fillRect(cx - R * 0.35, cy + R * 0.82, R * 0.7 * thr, 5 * dpr);
+  const thr = synth.running ? st.thr || 0 : 0, tw = R * 0.62, ty2 = cy + R * 0.86;
+  tctx.strokeStyle = INK; tctx.lineWidth = 1 * dpr; tctx.strokeRect(cx - tw / 2, ty2, tw, 6 * dpr);
+  tctx.fillStyle = INK; tctx.fillRect(cx - tw / 2, ty2, tw * thr, 6 * dpr);
 }
 let tBuf, fBuf;
 const stemBuf = new Float32Array(512);
 function drawScope() {
   const dpr = fitCanvas(scope); const W = scope.width, H = scope.height;
-  sctx.fillStyle = '#0a0c0f'; sctx.fillRect(0, 0, W, H);
-  const an = synth.analyser; if (!an || !synth.running) { sctx.fillStyle = '#9aa3ad'; sctx.font = `${12 * dpr}px system-ui`; sctx.fillText('press “Start engine” or the space bar', 12 * dpr, H / 2); return; }
+  sctx.fillStyle = PAPER; sctx.fillRect(0, 0, W, H);
+  const an = synth.analyser; if (!an || !synth.running) { sctx.fillStyle = DIM; sctx.font = `${11 * dpr}px ${MONO}`; sctx.fillText('NO SIGNAL — PRESS START ENGINE OR SPACE', 12 * dpr, H / 2); return; }
   if (!tBuf) { tBuf = new Float32Array(an.fftSize); fBuf = new Float32Array(an.frequencyBinCount); }
   an.getFloatFrequencyData(fBuf); an.getFloatTimeDomainData(tBuf);
   const sr = synth.ctx.sampleRate, lo = Math.log(30), hi = Math.log(12000);
+  const lo2 = lo; sctx.strokeStyle = '#c9c6bc'; sctx.lineWidth = 1; sctx.setLineDash([2 * dpr, 3 * dpr]);
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = Math.round((Math.log(f) - lo2) / (hi - lo2) * W) + 0.5; sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, H); sctx.stroke(); }
+  sctx.beginPath(); sctx.moveTo(0, H / 2); sctx.lineTo(W, H / 2); sctx.stroke(); sctx.setLineDash([]);
   sctx.beginPath();
   for (let x = 0; x < W; x++) { const f = Math.exp(lo + (hi - lo) * x / W), bin = Math.min(fBuf.length - 1, Math.round(f / (sr / 2) * fBuf.length)); const y = H - clamp((fBuf[bin] + 100) / 90, 0, 1) * H; x ? sctx.lineTo(x, y) : sctx.moveTo(x, y); }
-  sctx.lineTo(W, H); sctx.lineTo(0, H); sctx.fillStyle = 'rgba(20,184,166,.22)'; sctx.fill();
-  sctx.beginPath(); sctx.strokeStyle = '#ffb020'; sctx.lineWidth = 1.5 * dpr;
+  sctx.lineTo(W, H); sctx.lineTo(0, H); sctx.fillStyle = 'rgba(255,200,0,.6)'; sctx.fill();
+  sctx.beginPath(); sctx.strokeStyle = INK; sctx.lineWidth = 1.5 * dpr;
   const n = Math.min(tBuf.length, 2048);
   for (let i = 0; i < n; i++) { const x = i / n * W, y = H / 2 - tBuf[i] * H * 0.45; i ? sctx.lineTo(x, y) : sctx.moveTo(x, y); }
   sctx.stroke();
-  sctx.fillStyle = '#9aa3ad'; sctx.font = `${10 * dpr}px system-ui`;
+  sctx.fillStyle = DIM; sctx.font = `${9 * dpr}px ${MONO}`;
   for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = (Math.log(f) - lo) / (hi - lo) * W; sctx.fillText(f >= 1000 ? f / 1000 + 'k' : f, x + 2, H - 4 * dpr); }
   if (synth.stemAn) STEMS.forEach((s, i) => { synth.stemAn[i].getFloatTimeDomainData(stemBuf); let ss = 0; for (const v of stemBuf) ss += v * v; const db = 20 * Math.log10(Math.sqrt(ss / stemBuf.length) + 1e-6); strips[s].meter.style.width = clamp((db + 48) / 48, 0, 1) * 100 + '%'; });
 }

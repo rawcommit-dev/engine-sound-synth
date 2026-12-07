@@ -5,7 +5,7 @@
 export const STEMS = ['engine', 'exhaust', 'intake', 'turbo', 'supercharger', 'transmission', 'pops', 'chassis'];
 export const STEM_LABELS = {
   engine: 'Engine', exhaust: 'Exhaust', intake: 'Intake', turbo: 'Turbo',
-  supercharger: 'Supercharger', transmission: 'Gearbox', pops: 'Pops', chassis: 'Accessories & rattles',
+  supercharger: 'Supercharger', transmission: 'Gearbox', pops: 'Pops', chassis: 'Accessories',
 };
 
 export const DEFAULTS = {
