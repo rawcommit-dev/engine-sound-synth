@@ -1,5 +1,5 @@
 import { EngineSynth } from './engine-synth.js';
-import { PRESETS, PRESET_GROUPS, SCHEMA, STEMS, STEM_LABELS, LAYOUTS, layoutParams, presetParams } from './presets.js';
+import { PRESETS, PRESET_GROUPS, SCHEMA, STEMS, STEM_LABELS, LAYOUTS, ENVS, layoutParams, presetParams } from './presets.js';
 import { exportPack, download } from './export.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -46,7 +46,7 @@ for (const sec of SCHEMA) {
         w.innerHTML = `<div class="top-line"><span>${c.label}</span><span class="val"></span></div>`;
         el = Object.assign(document.createElement('input'), { type: 'range', min: c.min, max: c.max, step: c.step });
         out = $('.val', w); w.append(el);
-        el.addEventListener('input', () => { out.textContent = `${fmt(el.value, c.step)} ${c.unit || ''}`; synth.setParam(c.k, +el.value); markCustom(); });
+        el.addEventListener('input', () => { out.textContent = `${fmt(el.value, c.step)} ${c.unit || ''}`; synth.setParam(c.k, +el.value); if (!LISTENER(c.k)) markCustom(); syncPlace(c.k); });
       } else if (c.type === 'select') {
         w.innerHTML = `<div class="top-line"><span>${c.label}</span></div>`;
         el = document.createElement('select'); for (const [v, t] of c.options) el.append(new Option(t, v)); w.append(el);
@@ -55,7 +55,8 @@ for (const sec of SCHEMA) {
           if (c.k === 'engine.layout' && el.value !== 'custom') { synth.setParams({ ...layoutParams(el.value), 'engine.layout': el.value }); syncControls(); }
           else synth.setParam(c.k, v);
           if (c.k === 'mix.camera') $('#camera').value = el.value;
-          markCustom();
+          syncPlace(c.k);
+          if (!LISTENER(c.k)) markCustom();
         });
       } else if (c.type === 'check') {
         el = Object.assign(document.createElement('input'), { type: 'checkbox' });
@@ -84,9 +85,11 @@ function syncControls() {
     if (out) out.textContent = `${fmt(v, c.step)} ${c.unit || ''}`;
   }
   $('#camera').value = p['mix.camera'] || 'exterior';
+  syncPlace();
   syncMixer(); updateRpmRange();
 }
 let isCustom = false;
+const LISTENER = (k) => k === 'mix.camera' || k === 'mix.reverb' || /^env\./.test(k);
 function markCustom() { if (!isCustom) { isCustom = true; carSel.value = 'custom'; } }
 function showPreset() {
   const id = synth.presetId; const p = PRESETS[id];
@@ -143,6 +146,18 @@ $('#auto').addEventListener('change', (e) => { synth.sim.auto = e.target.checked
 const brakeBtn = $('#brake');
 brakeBtn.addEventListener('pointerdown', () => synth.brake(true)); brakeBtn.addEventListener('pointerup', () => synth.brake(false)); brakeBtn.addEventListener('pointerleave', () => synth.brake(false));
 $('#camera').addEventListener('change', (e) => { synth.setParam('mix.camera', e.target.value); const c = controls.get('mix.camera'); if (c) c.el.value = e.target.value; });
+for (const [v, t] of ENVS) $('#env').append(new Option(t, v));
+function syncPlace(k) {
+  if (k && !/^env\./.test(k)) return;
+  const p = synth.params; $('#env').value = p['env.type'] || 'open';
+  const d = +p['env.distance'] || 6; $('#dist').value = d; $('#distOut').textContent = `${d} m`;
+  $('#dist').disabled = (p['mix.camera'] || 'exterior') !== 'exterior';
+}
+const mirror = (k, v) => { const c = controls.get(k); if (c) { c.el.value = v; if (c.out) c.out.textContent = `${v} ${c.c.unit || ''}`; } };
+$('#env').addEventListener('change', (e) => { synth.setParam('env.type', e.target.value); mirror('env.type', e.target.value); });
+$('#dist').addEventListener('input', (e) => { synth.setParam('env.distance', +e.target.value); mirror('env.distance', +e.target.value); $('#distOut').textContent = `${e.target.value} m`; });
+$('#camera').addEventListener('change', () => syncPlace('env.'));
+syncPlace();
 $('#flyby').addEventListener('click', async () => { await ensureOn(); synth.flyby(); });
 
 const typing = (e) => /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox';

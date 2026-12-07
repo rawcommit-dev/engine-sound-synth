@@ -8,14 +8,14 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const dbToGain = (d) => Math.pow(10, d / 20);
 
-/** Render all 7 stereo stems at once (14 channels). rpm/thr: number or [[time, value], ...] */
+/** Render all stereo stems at once (2 channels per stem). rpm/thr: number or [[time, value], ...] */
 export async function renderStems({ params, sr = 48000, seconds, rpm, thr, timeline = [], gear = 0, seed = 1, boost }) {
   const length = Math.ceil(seconds * sr);
-  const ctx = new OfflineAudioContext({ numberOfChannels: 14, length, sampleRate: sr });
+  const ctx = new OfflineAudioContext({ numberOfChannels: STEMS.length * 2, length, sampleRate: sr });
   await ctx.audioWorklet.addModule(WORKLET_URL);
   const first = (v) => (Array.isArray(v) ? v[0][1] : v);
   const node = new AudioWorkletNode(ctx, 'engine-synth', {
-    numberOfInputs: 0, numberOfOutputs: 7, outputChannelCount: STEMS.map(() => 2),
+    numberOfInputs: 0, numberOfOutputs: STEMS.length, outputChannelCount: STEMS.map(() => 2),
     processorOptions: { params, rpm: first(rpm), throttle: first(thr), timeline, gear, seed, boost },
   });
   const auto = (param, v) => {
@@ -24,12 +24,12 @@ export async function renderStems({ params, sr = 48000, seconds, rpm, thr, timel
     for (let i = 1; i < v.length; i++) param.linearRampToValueAtTime(v[i][1], v[i][0]);
   };
   auto(node.parameters.get('rpm'), rpm); auto(node.parameters.get('throttle'), thr);
-  const merger = ctx.createChannelMerger(14);
+  const merger = ctx.createChannelMerger(STEMS.length * 2);
   STEMS.forEach((_, i) => { const sp = ctx.createChannelSplitter(2); node.connect(sp, i); sp.connect(merger, 0, i * 2); sp.connect(merger, 1, i * 2 + 1); });
-  ctx.destination.channelCount = 14; ctx.destination.channelCountMode = 'explicit'; ctx.destination.channelInterpretation = 'discrete';
+  ctx.destination.channelCount = STEMS.length * 2; ctx.destination.channelCountMode = 'explicit'; ctx.destination.channelInterpretation = 'discrete';
   merger.connect(ctx.destination);
   const buf = await ctx.startRendering();
-  return Array.from({ length: 14 }, (_, c) => buf.getChannelData(c));
+  return Array.from({ length: STEMS.length * 2 }, (_, c) => buf.getChannelData(c));
 }
 
 export function mixStems(ch, params, { mute = {}, solo = {}, only = null, gainDb = 0 } = {}) {

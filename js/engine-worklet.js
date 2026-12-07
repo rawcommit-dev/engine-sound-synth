@@ -17,7 +17,7 @@
 
 const TAU = Math.PI * 2;
 const OUT = 0.55; // output headroom
-const STEMS = ['engine', 'exhaust', 'intake', 'turbo', 'supercharger', 'transmission', 'pops'];
+const STEMS = ['engine', 'exhaust', 'intake', 'turbo', 'supercharger', 'transmission', 'pops', 'chassis'];
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -136,6 +136,8 @@ class EngineDSP {
     this.clunk = 0; this.clPh = 0;
     this.limPh = 0; this.trem = 1; this.wasCut = false;
     this.liftArm = 0; this.mechEnv = 0; this.knockImp = 0;
+    this.cq = 0; this.injEnv = 0; this.rattleEnv = 0; this.rattleKick = 0; this.hangImp = 0; this.beltEnv = 0; this.prevBlockRpm = this.rpmS;
+    this.altPh = 0; this.chPh = 0; this.fpPh = 0; this.fpPh2 = 0; this.beltPh = 0; this.beltFm = 0;
     this.scrPh = 0; this.tPh = 0; this.tPh2 = 0; this.scPh = 0; this.trPh = 0; this.trPh2 = 0;
     this.status = { rpm: 0, boost: 0, t: 0, lim: false };
     const combLen = Math.ceil(sr * 0.06) + 4;
@@ -147,6 +149,7 @@ class EngineDSP {
       nzA: bq(), nzB: bq(), pkA: bq(), pkB: bq(), loA: bq(), loB: bq(), mufA: bq(), mufB: bq(), mufA2: bq(), mufB2: bq(),
       resA: bq(), resB: bq(), hsA: bq(), hsB: bq(), expA: bq(), expB: bq(), dcA: bq(), dcB: bq(),
       intN: bq(), intH: bq(), intLP: bq(), whoosh: bq(), bov: bq(), bovHP: bq(), sc: bq(), popBP: bq(), popHP: bq(), bangLP: bq(), clunkLP: bq(), bodyA: bq(), bodyB: bq(), scrBP: bq(),
+      inj: bq(), chain: bq(), rattle: bq(), rattle2: bq(), hang: bq(), hang2: bq(), pump: bq(), belt: bq(),
     };
     this.setParams(opts.params || {});
     if (opts.boost != null) this.boost = opts.boost;
@@ -235,6 +238,11 @@ class EngineDSP {
     f.bangLP.set('lp', this.num('pops.tone', 2200), 0.7, 0, sr);
     const bf = clamp(this.num('engine.basePitch', 50) * 9, 250, 2500); f.bodyA.set('lp', bf, 0.8, 0, sr); f.bodyB.set('lp', bf * 1.05, 0.8, 0, sr); f.clunkLP.set('lp', 600, 0.7, 0, sr);
     f.intLP.set('lp', 500, 0.7, 0, sr);
+    // accessories & chassis
+    f.inj.set('bp', this.num('acc.injTone', 6500), 3.5, 0, sr);
+    f.rattle.set('bp', this.num('vib.rattleTone', 1300), 1.6, 0, sr); f.rattle2.set('hp', 350, 0.7, 0, sr);
+    f.hang.set('bp', this.num('vib.hangerTone', 2400), 14, 0, sr); f.hang2.set('bp', this.num('vib.hangerTone', 2400) * 1.53, 10, 0, sr);
+    f.pump.set('bp', 2900, 8, 0, sr); f.belt.set('bp', 2300, 6, 0, sr);
     this.tableCurve = parseNums(P['curve.table']);
     this.ratios = parseNums(P['trans.ratios']);
   }
@@ -309,17 +317,29 @@ class EngineDSP {
     const sepRaw = clamp(interval / (1.5 * this.cfg.sweepTime), 0.15, 1);
     v.fd = v.f0 * (this.cfg.sweepStart - 1) * (1 - this.cfg.sweepAdapt * (1 - sepRaw));
     v.sm = Math.exp(-1 / (this.cfg.sweepTime * sr / 3));
-    const decay = Math.min(this.cfg.decay, interval * this.cfg.overlap * 0.6);
+    // combustion instability: every cycle burns a bit differently (correlated "quality" + per-pulse scatter),
+    // strongest at idle / light load; load changes the pulse shape (harder & longer on throttle, softer & airier off it)
+    const cv = this.cfg.cycleVar, ld = this.cfg.load, lf = this.cfg.loadShape * (2 * ld - 1);
+    this.cq = 0.55 * this.cq + 0.45 * r.bi();
+    const kv = cv * (0.45 + 0.55 * (1 - ld)) * (0.5 + 0.5 * (1 - t));
+    const q = this.cq * kv, u1 = r.bi() * kv, u2 = r.bi() * kv, u3 = r.bi() * kv;
+    v.f0 *= Math.pow(2, 0.6 * u1 / 12);
+    v.fd *= Math.max(0.15, (1 + 0.7 * u2 + 0.3 * q) * (1 + 0.25 * lf));
+    const decay = Math.min(this.cfg.decay * Math.max(0.3, (1 + 0.5 * u3 + 0.25 * q) * (1 + 0.3 * lf)), interval * this.cfg.overlap * 0.6);
     v.dm = Math.exp(-1 / (Math.max(0.0008, decay) * sr));
     v.env = 1;
     v.len = Math.max(16, Math.min(this.cfg.decay * 6, interval * this.cfg.overlap) * sr);
     v.fade = Math.max(8, v.len * 0.35);
     v.att = Math.max(1, 0.00025 * sr);
     v.ph = 0;
-    v.amp = (1 + this.cfg.jitterA * r.bi()) * this.clev[cyl];
-    v.clk = this.cfg.click * (0.8 + 0.4 * r.next());
+    v.amp = (1 + this.cfg.jitterA * r.bi()) * this.clev[cyl] * Math.max(0.2, 1 + 0.45 * q);
+    v.clk = this.cfg.click * (0.8 + 0.4 * r.next()) * Math.max(0, 1 + 1.2 * u1 * 0.8 + 0.6 * lf);
     v.cm = Math.exp(-1 / (0.0018 * sr));
-    v.body = this.cfg.body * (0.7 + 0.6 * r.next());
+    v.body = this.cfg.body * (0.7 + 0.6 * r.next()) * Math.max(0.1, (1 + q) * (1 - 0.3 * lf));
+    // chassis excitation per firing: injector tick, panel rattle, exhaust hanger
+    this.injEnv = 1;
+    if (this.cfg.rattleExc > 0 && r.next() < this.cfg.rattleExc) this.rattleKick = this.cfg.rattleExc * (0.6 + 0.4 * r.next());
+    if (this.cfg.hangRate > 0 && r.next() < this.cfg.hangRate) this.hangImp = 0.5 + 0.5 * r.next();
     this.mechEnv = 1;
     this.knockImp = 1;
   }
@@ -346,6 +366,8 @@ class EngineDSP {
       pitchRise: this.num('engine.pitchRise', 7), basePitch: this.num('engine.basePitch', 50), sweepStart: Math.max(1, this.num('engine.sweepStart', 2.5)),
       sweepTime: Math.max(0.001, this.num('engine.sweepTime', 30) / 1000), decay: Math.max(0.001, this.num('engine.decay', 20) / 1000),
       overlap: clamp(this.num('engine.overlap', 1.4), 0.3, 4), body: this.num('engine.body', 0.35), click: this.num('engine.click', 0.3), vtecSemis: vt * 1.5,
+      cycleVar: clamp(this.num('engine.cycleVar', 0), 0, 1.5), loadShape: clamp(this.num('engine.loadShape', 0), 0, 1), load: this.thrS,
+      rattleExc: 0, hangRate: 0,
     };
     const harm = this.num('engine.harmonics', 0.2) + vt * 0.25;
     const load = thr0;
@@ -415,6 +437,7 @@ class EngineDSP {
     this.sinceLift = (this.sinceLift || 0) + N / sr;
     const crackleRate = crackle * (1.5 + 9 * Math.exp(-this.sinceLift / 0.8)) * decelF * (this.rpmS > idle * 1.3 ? 1 : 0);
     const antilagRate = antilag && load < 0.3 && tb > 0.08 ? this.num('pops.antilagRate', 8) : 0;
+    const prevThrBlock = this.prevThrT;
     // throttle lift → backfire / blow-off
     if (thr0 > 0.55) this.liftArm = sr * 0.5; else this.liftArm -= N;
     if (this.prevThrT >= 0.2 && thrT < 0.2) this.sinceLift = 0;
@@ -427,6 +450,26 @@ class EngineDSP {
     const limActive = rpmT >= limRpm - 5 && thrT > 0.3 && this.rpmS > limRpm - 150;
     const limRate = this.num('lim.rate', 22), limDepth = clamp(this.num('lim.depth', 0.9), 0, 1), bounce = this.num('lim.bounce', 150);
     const limSkip = clamp(this.num('lim.skip', 0.6), 0, 1), duty = clamp(this.num('lim.duty', 0.45), 0.05, 0.95), limPops = this.num('pops.limiter', 0.3);
+    // ---- accessories & chassis (per block) ----
+    const accAlt = this.num('acc.alternator', 0), altF = this.rpmS / 60 * this.num('acc.altRatio', 2.8) * this.num('acc.altPoles', 36);
+    const accInj = this.num('acc.injectors', 0), accChain = this.num('acc.chain', 0), accPump = this.num('acc.fuelPump', 0), accBelt = this.num('acc.belt', 0);
+    const chainF = this.rpmS / 60 * 11; // chain link meshing rate on the cam sprocket, AM of the whir
+    if (accChain > 0) f.chain.set('bp', 1600 + this.rpmS * 0.32, 3, 0, sr);
+    const rpmRate = (this.rpmS - this.prevBlockRpm) / dtB; this.prevBlockRpm = this.rpmS;
+    const beltTarget = accBelt * smoothstep(3500, 14000, rpmRate);
+    this.beltEnv += (beltTarget - this.beltEnv) * (1 - Math.exp(-dtB / (beltTarget > this.beltEnv ? 0.02 : 0.15)));
+    const ffire = this.rpmS / 60 / this.revsPerCycle * this.n;
+    const pf = Math.max(5, this.num('vib.panelFreq', 45)), pw = 0.16 * pf;
+    const exc = Math.exp(-(((ffire - pf) / pw) ** 2)) + 0.55 * Math.exp(-(((2 * ffire - pf) / pw) ** 2)) + 0.35 * Math.exp(-(((ffire - 1.9 * pf) / (pw * 1.9)) ** 2));
+    const vibPanels = this.num('vib.panels', 0);
+    this.cfg.rattleExc = clamp(vibPanels * exc * (0.45 + 0.55 * load + 0.4 * (1 - tb) * this.num('engine.idleRough', 0) * 0.3), 0, 1);
+    const vibHang = this.num('vib.exhaust', 0);
+    this.cfg.hangRate = clamp(vibHang * 0.22 * ((1 - tb) * (1 - tb) + 0.7 * decelF), 0, 1);
+    const lash = this.num('vib.lash', 0);
+    if (lash > 0 && ((prevThrBlock >= 0.2 && thrT < 0.2) || (prevThrBlock < 0.2 && thrT >= 0.2))) this.clunk = Math.max(this.clunk, lash * (this.gear > 0 ? 0.9 : 0.25) * (0.7 + 0.3 * r.next()));
+    const injMul = Math.exp(-1 / (0.0005 * sr)), rattleMul = Math.exp(-1 / (0.007 * sr));
+    const altLvl = accAlt * 0.012 * (altF < sr * 0.45 ? 1 : 0), pumpLvl = accPump * 0.02;
+    const chainLvl = accChain * 0.3 * (0.3 + 0.7 * tb);
     const wobAmt = this.num('engine.idleWobble', 0);
     if (wobAmt > 0) {
       this.wobT = (this.wobT || 0) - N / sr;
@@ -442,7 +485,7 @@ class EngineDSP {
     const bovLevel = this.num('turbo.bovLevel', 0.8);
     const voices = this.voices, bursts = this.bursts;
     const n = this.n, evPhase = this.evPhase, rpc = this.revsPerCycle;
-    const oE = outs[0], oX = outs[1], oI = outs[2], oT = outs[3], oS = outs[4], oR = outs[5], oP = outs[6];
+    const oE = outs[0], oX = outs[1], oI = outs[2], oT = outs[3], oS = outs[4], oR = outs[5], oP = outs[6], oC = outs[7];
     let rpmE = this.rpmS, t = tb;
 
     for (let i = 0; i < N; i++) {
@@ -525,6 +568,11 @@ class EngineDSP {
         sB = f.dcB.run(sB) * exLoud * this.trem * decelG;
         L = sA * gAL + sB * gBL; R = sA * gAR + sB * gBR;
       } else { L = R = sA * 0.7071; }
+      if (this.hangImp > 0 || vibHang > 0) { // exhaust hanger / heat-shield tick
+        const hi = this.hangImp * r.bi(); this.hangImp *= 0.6; if (this.hangImp < 1e-3) this.hangImp = 0;
+        const hg = (f.hang.run(hi) + f.hang2.run(hi) * 0.6) * vibHang * 0.9;
+        L += hg; R += hg * 0.8;
+      }
       oX[0][i] = L * OUT; oX[1][i] = R * OUT;
       // ---- INTAKE ----
       const iN = f.intN.run(r.bi()) * (0.3 + 0.7 * Math.min(1, envSum * 1.5));
@@ -587,6 +635,29 @@ class EngineDSP {
       }
       const pop = f.popHP.run(Math.tanh(f.bangLP.run(pbg + pc) * 2) * 0.8);
       oP[0][i] = pop * OUT; oP[1][i] = pop * OUT;
+      // ---- CHASSIS: accessories (alternator, injectors, timing chain, fuel pump, belt) + panel rattle ----
+      let ch = 0;
+      if (accInj > 0) { ch += f.inj.run(r.bi() * this.injEnv) * accInj * 0.5; }
+      this.injEnv *= injMul;
+      if (altLvl > 0) { this.altPh += altF * invSr * TAU; if (this.altPh > TAU) this.altPh -= TAU; ch += (Math.sin(this.altPh) + 0.3 * Math.sin(2 * this.altPh)) * altLvl; }
+      if (chainLvl > 0) { this.chPh += chainF * invSr * TAU; if (this.chPh > TAU) this.chPh -= TAU; ch += f.chain.run(r.bi()) * chainLvl * (0.65 + 0.35 * Math.sin(this.chPh)); }
+      if (pumpLvl > 0) {
+        this.fpPh += 148 * invSr * TAU; if (this.fpPh > TAU) this.fpPh -= TAU;
+        const sp = Math.sin(this.fpPh); ch += (sp + 0.45 * sp * sp * sp - 0.2 * Math.sin(3 * this.fpPh)) * pumpLvl * 0.6 + f.pump.run(r.bi()) * pumpLvl * 1.2;
+      }
+      if (this.beltEnv > 1e-4) {
+        this.beltFm += (r.bi() * 0.5 - this.beltFm) * 0.002;
+        this.beltPh += 2300 * (1 + 0.1 * this.beltFm) * invSr * TAU; if (this.beltPh > TAU) this.beltPh -= TAU;
+        ch += (Math.sin(this.beltPh) * 0.7 + f.belt.run(r.bi()) * 0.6) * this.beltEnv * 0.25;
+      }
+      if (this.rattleKick > 0) { this.rattleEnv = Math.max(this.rattleEnv, this.rattleKick); this.rattleKick = 0; }
+      if (this.rattleEnv > 1e-4) { // buzzy panel / trim rattle: clipped band-limited noise
+        const rn = f.rattle.run(r.bi()) * this.rattleEnv;
+        ch += f.rattle2.run(Math.tanh(rn * 9)) * 0.2 * this.rattleEnv;
+        this.rattleEnv *= rattleMul;
+      }
+      ch *= OUT;
+      if (oC) { oC[0][i] = ch; oC[1][i] = ch; }
     }
     this.frame += N;
     this.status.rpm = rpmE; this.status.boost = this.boost; this.status.t = t; this.status.lim = limActive; this.status.thr = this.thrS;
