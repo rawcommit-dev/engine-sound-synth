@@ -145,6 +145,13 @@ synth.stop();</code></pre>
   </footer>
 </main>
 
+<!-- compact controls that stay on screen while you scroll through the settings -->
+<div id="dock" class="dock" hidden>
+  <button id="dockPower" class="btn small">Start</button>
+  <span id="dockCar" class="dock-car"></span>
+  <div class="dock-rpm"><output id="dockRpm">0</output><span>rpm</span><i id="dockLim">LIMITER</i><div class="dock-bar"><b id="dockBar"></b></div></div>
+  <button id="dockGas" class="btn gas dock-gas" aria-label="Throttle (hold, or space bar)">GAS<small>hold · space</small></button>
+</div>
 <script type="module" src="js/ui.js"></script>
 <script>/* visit counter (hits.sh: no cookies, no tracking) — only on the public site */if(location.hostname.endsWith('github.io'))new Image().src='https://hits.sh/rawcommit-dev.github.io/engine-sound-synth.svg';</script>
 </body>
