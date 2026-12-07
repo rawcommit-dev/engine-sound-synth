@@ -116,8 +116,8 @@ class Shaper {
 class Voice {
   constructor() { this.active = false; this.t = 0; this.ph = 0; this.f0 = 50; this.fd = 0; this.sm = 0; this.env = 1; this.dm = 0; this.amp = 1; this.len = 0; this.fade = 1; this.att = 1; this.bank = 0; this.clk = 0; this.cm = 0; }
 }
-class Burst { // crackle / bang voice for the pops stem
-  constructor() { this.active = false; this.t = 0; this.delay = 0; this.kind = 0; this.amp = 0; this.env = 0; this.dm = 0; this.nenv = 0; this.nm = 0; this.ph = 0; this.f = 0; this.fd = 0; this.sm = 0; this.len = 0; }
+class Burst { // one pop: a pressure pulse (unburnt fuel igniting in the pipe) + a sharp broadband crack
+  constructor() { this.active = false; this.t = 0; this.delay = 0; this.kind = 0; this.amp = 0; this.D = 1; this.low = 1; this.crack = 0; this.cm = 0; this.len = 0; this.side = 0; }
 }
 
 class EngineDSP {
@@ -136,19 +136,20 @@ class EngineDSP {
     this.clunk = 0; this.clPh = 0;
     this.limPh = 0; this.trem = 1; this.wasCut = false;
     this.liftArm = 0; this.mechEnv = 0; this.knockImp = 0;
-    this.cq = 0; this.injEnv = 0; this.rattleEnv = 0; this.rattleKick = 0; this.hangImp = 0; this.beltEnv = 0; this.prevBlockRpm = this.rpmS;
+    this.cq = 0; this.popRing = 0; this.injEnv = 0; this.rattleEnv = 0; this.rattleKick = 0; this.hangImp = 0; this.beltEnv = 0; this.prevBlockRpm = this.rpmS;
     this.altPh = 0; this.chPh = 0; this.fpPh = 0; this.fpPh2 = 0; this.beltPh = 0; this.beltFm = 0;
     this.scrPh = 0; this.tPh = 0; this.tPh2 = 0; this.scPh = 0; this.trPh = 0; this.trPh2 = 0;
     this.status = { rpm: 0, boost: 0, t: 0, lim: false };
     const combLen = Math.ceil(sr * 0.06) + 4;
-    this.combA = new Comb(combLen); this.combB = new Comb(combLen);
+    this.combA = new Comb(combLen); this.combB = new Comb(combLen); this.combP = new Comb(combLen);
+    this.popChain = 0;
     this.shA = new Shaper(); this.shB = new Shaper();
     const bq = () => new Biquad();
     this.f = {
       clkA: bq(), clkB: bq(), engLP: bq(), engLP2: bq(), mech: bq(), knock: bq(),
       nzA: bq(), nzB: bq(), pkA: bq(), pkB: bq(), loA: bq(), loB: bq(), mufA: bq(), mufB: bq(), mufA2: bq(), mufB2: bq(),
       resA: bq(), resB: bq(), hsA: bq(), hsB: bq(), expA: bq(), expB: bq(), dcA: bq(), dcB: bq(),
-      intN: bq(), intH: bq(), intLP: bq(), whoosh: bq(), bov: bq(), bovHP: bq(), sc: bq(), popBP: bq(), popHP: bq(), bangLP: bq(), clunkLP: bq(), bodyA: bq(), bodyB: bq(), scrBP: bq(),
+      intN: bq(), intH: bq(), intLP: bq(), whoosh: bq(), bov: bq(), bovHP: bq(), sc: bq(), popBP: bq(), popHP: bq(), bangLP: bq(), popMuf: bq(), popLow: bq(), clunkLP: bq(), bodyA: bq(), bodyB: bq(), scrBP: bq(),
       inj: bq(), chain: bq(), rattle: bq(), rattle2: bq(), hang: bq(), hang2: bq(), pump: bq(), belt: bq(),
     };
     this.setParams(opts.params || {});
@@ -234,8 +235,12 @@ class EngineDSP {
     f.dcA.set('hp', 22, 0.707, 0, sr); f.dcB.set('hp', 22, 0.707, 0, sr);
     f.whoosh.set('bp', 900, 1.2, 0, sr);
     f.bov.set('bp', this.num('turbo.bovTone', 2500), 1.3, 0, sr); f.bovHP.set('hp', 500, 0.7, 0, sr);
-    f.popBP.set('bp', this.num('pops.tone', 2200), 0.9, 0, sr); f.popHP.set('hp', 300, 0.7, 0, sr);
-    f.bangLP.set('lp', this.num('pops.tone', 2200), 0.7, 0, sr);
+    const pt = this.num('pops.tone', 2200);
+    f.popBP.set('bp', pt, 1.1, 0, sr); f.popHP.set('hp', 38, 0.7, 0, sr);
+    f.bangLP.set('lp', Math.min(sr * 0.45, pt * 3.5), 0.6, 0, sr);
+    f.popMuf.set('lp', Math.max(2200, Math.min(sr * 0.45, mfc * 1.6)), 0.6, 0, sr); // pops come out through the same muffler, a bit brighter
+    f.popLow.set('peak', 90, 0.8, 4, sr);
+    this.popFb = -clamp(Math.max(0.35, Math.abs(this.fb)), 0, 0.8); // the pipe rings after each pop
     const bf = clamp(this.num('engine.basePitch', 50) * 9, 250, 2500); f.bodyA.set('lp', bf, 0.8, 0, sr); f.bodyB.set('lp', bf * 1.05, 0.8, 0, sr); f.clunkLP.set('lp', 600, 0.7, 0, sr);
     f.intLP.set('lp', 500, 0.7, 0, sr);
     // accessories & chassis
@@ -269,25 +274,23 @@ class EngineDSP {
     this.bovAmp = clamp(amount, 0, 1.5); this.bovEnv = 1; this.bovAtt = 0; this.flRate = 22; this.flPh = 0;
   }
   allocBurst() { for (const b of this.bursts) if (!b.active) return b; return null; }
-  bang(delaySec, level) {
+  bang(delaySec, level) { // backfire: big, low, long pressure pulse + crack
     const b = this.allocBurst(); if (!b) return;
     const sr = this.sr, r = this.rng;
     b.active = true; b.kind = 1; b.t = 0; b.delay = Math.max(0, Math.round(delaySec * sr));
-    b.amp = level * this.num('pops.bangLevel', 0.7) * (0.6 + 0.4 * r.next());
-    b.env = 1; b.dm = Math.exp(-1 / (sr * (0.05 + 0.04 * r.next())));
-    b.nenv = 1; b.nm = Math.exp(-1 / (sr * (0.012 + 0.02 * r.next())));
-    b.f = 55 + 20 * r.next(); b.fd = 110 + 60 * r.next(); b.sm = Math.exp(-1 / (sr * 0.012)); b.ph = 0;
-    b.len = Math.round(sr * 0.35);
+    b.amp = level * this.num('pops.bangLevel', 0.7) * (0.65 + 0.35 * r.next());
+    b.D = Math.round(sr * (0.006 + 0.007 * r.next())); b.low = 1.25;
+    b.crack = 1; b.cm = Math.exp(-1 / (sr * (0.0018 + 0.0025 * r.next())));
+    b.len = b.D * 4 + Math.round(sr * 0.012); b.side = r.bi() * 0.5;
   }
-  crackle(delaySec, level = 1) {
+  crackle(delaySec, level = 1) { // overrun crackle: short sharp pop
     const b = this.allocBurst(); if (!b) return;
     const sr = this.sr, r = this.rng;
     b.active = true; b.kind = 0; b.t = 0; b.delay = Math.max(0, Math.round(delaySec * sr));
-    b.amp = level * this.num('pops.bangLevel', 0.7) * (0.25 + 0.45 * r.next());
-    b.env = 1; b.dm = Math.exp(-1 / (sr * (0.008 + 0.014 * r.next())));
-    b.nenv = 1; b.nm = Math.exp(-1 / (sr * (0.003 + 0.004 * r.next())));
-    b.f = 110 + 160 * r.next(); b.fd = b.f * (0.8 + 0.8 * r.next()); b.sm = Math.exp(-1 / (sr * 0.006)); b.ph = 0;
-    b.len = Math.round(sr * 0.12);
+    b.amp = level * this.num('pops.bangLevel', 0.7) * (0.3 + 0.55 * r.next());
+    b.D = Math.round(sr * (0.0012 + 0.0028 * r.next())); b.low = 0.55 + 0.4 * r.next();
+    b.crack = 1; b.cm = Math.exp(-1 / (sr * (0.0004 + 0.0009 * r.next())));
+    b.len = b.D * 4 + Math.round(sr * 0.006); b.side = r.bi() * 0.7;
   }
   backfireSeries(amount) {
     const r = this.rng; const max = Math.max(1, Math.round(this.num('pops.bangs', 4)));
@@ -340,6 +343,13 @@ class EngineDSP {
     this.injEnv = 1;
     if (this.cfg.rattleExc > 0 && r.next() < this.cfg.rattleExc) this.rattleKick = this.cfg.rattleExc * (0.6 + 0.4 * r.next());
     if (this.cfg.hangRate > 0 && r.next() < this.cfg.hangRate) this.hangImp = 0.5 + 0.5 * r.next();
+    // overrun crackle is locked to the exhaust pulses and comes in clusters ("brap-pap-pap")
+    if (this.cfg.popP > 0) {
+      const pp = clamp(this.cfg.popP * (1 + 2.5 * this.popChain), 0, 0.85);
+      if (r.next() < pp) { this.crackle((Math.max(0, -v.t) + interval * sr * (0.15 + 0.5 * r.next())) / sr, 0.8 + 0.4 * this.popChain); this.popChain = Math.min(1, this.popChain + 0.45); }
+      else this.popChain *= 0.6;
+    }
+    if (this.cfg.alsP > 0 && r.next() < this.cfg.alsP) { if (r.next() < 0.55) this.bang((Math.max(0, -v.t) + interval * sr * 0.3) / sr, 0.45); else this.crackle(Math.max(0, -v.t) / sr, 1); }
     this.mechEnv = 1;
     this.knockImp = 1;
   }
@@ -367,7 +377,7 @@ class EngineDSP {
       sweepTime: Math.max(0.001, this.num('engine.sweepTime', 30) / 1000), decay: Math.max(0.001, this.num('engine.decay', 20) / 1000),
       overlap: clamp(this.num('engine.overlap', 1.4), 0.3, 4), body: this.num('engine.body', 0.35), click: this.num('engine.click', 0.3), vtecSemis: vt * 1.5,
       cycleVar: clamp(this.num('engine.cycleVar', 0), 0, 1.5), loadShape: clamp(this.num('engine.loadShape', 0), 0, 1), load: this.thrS,
-      rattleExc: 0, hangRate: 0,
+      rattleExc: 0, hangRate: 0, popP: 0, alsP: 0,
     };
     const harm = this.num('engine.harmonics', 0.2) + vt * 0.25;
     const load = thr0;
@@ -437,6 +447,7 @@ class EngineDSP {
     this.sinceLift = (this.sinceLift || 0) + N / sr;
     const crackleRate = crackle * (1.5 + 9 * Math.exp(-this.sinceLift / 0.8)) * decelF * (this.rpmS > idle * 1.3 ? 1 : 0);
     const antilagRate = antilag && load < 0.3 && tb > 0.08 ? this.num('pops.antilagRate', 8) : 0;
+    { const fr = Math.max(1, this.rpmS / 60 / this.revsPerCycle * this.n); this.cfg.popP = crackleRate / fr; this.cfg.alsP = antilagRate / fr; }
     const prevThrBlock = this.prevThrT;
     // throttle lift → backfire / blow-off
     if (thr0 > 0.55) this.liftArm = sr * 0.5; else this.liftArm -= N;
@@ -619,22 +630,29 @@ class EngineDSP {
       }
       tr *= OUT; oR[0][i] = tr; oR[1][i] = tr;
       // ---- POPS / BACKFIRE ----
-      if (crackleRate > 0 && r.next() < crackleRate * invSr) this.crackle(0);
-      if (antilagRate > 0 && r.next() < antilagRate * invSr) { if (r.next() < 0.6) this.bang(0, 0.45); else this.crackle(0, 1); }
-      let pc = 0, pbg = 0;
+      let pl = 0, pk = 0, side = 0;
       for (let k = 0; k < bursts.length; k++) {
         const b = bursts[k];
         if (!b.active) continue;
         if (b.delay > 0) { b.delay--; continue; }
-        if (b.t++ > b.len) { b.active = false; continue; }
-        {
-          const fr = b.f + b.fd; b.fd *= b.sm; b.ph += fr * invSr * TAU;
-          pbg += (Math.sin(b.ph) * b.env * 1.2 + r.bi() * b.nenv * 0.9) * b.amp;
-          b.env *= b.dm; b.nenv *= b.nm; if (b.env < 1e-4) b.active = false;
-        }
+        const tt = b.t++;
+        if (tt > b.len) { b.active = false; continue; }
+        // pressure pulse: one positive half-sine, then a slower negative recovery (no DC, no pitch)
+        const D = b.D;
+        const lo = tt < D ? Math.sin(Math.PI * tt / D) : tt < 3 * D ? -0.5 * Math.sin(Math.PI * (tt - D) / (2 * D)) : 0;
+        const ck = r.bi() * b.crack; b.crack *= b.cm;
+        pl += lo * b.low * b.amp; pk += ck * b.amp; side += (Math.abs(lo) + Math.abs(ck)) * b.amp * b.side;
       }
-      const pop = f.popHP.run(Math.tanh(f.bangLP.run(pbg + pc) * 2) * 0.8);
-      oP[0][i] = pop * OUT; oP[1][i] = pop * OUT;
+      let pop = 0;
+      if (pl !== 0 || pk !== 0 || this.popRing > 1e-5) {
+        const xP = f.popLow.run(pl) * 1.1 + f.popBP.run(pk) * 1.3 + f.bangLP.run(pk) * 0.45;
+        let yP = this.combP.run(xP, this.dA, this.popFb, this.lpc) * this.combNorm;
+        yP = f.popMuf.run(yP);
+        pop = f.popHP.run(Math.tanh(yP * 2.4)) * 0.62;
+        this.popRing = Math.abs(yP) > 1e-5 ? 1 : this.popRing * 0.999;
+      }
+      const ps = clamp(side, -0.6, 0.6);
+      oP[0][i] = pop * (1 - ps * 0.5) * OUT; oP[1][i] = pop * (1 + ps * 0.5) * OUT;
       // ---- CHASSIS: accessories (alternator, injectors, timing chain, fuel pump, belt) + panel rattle ----
       let ch = 0;
       if (accInj > 0) { ch += f.inj.run(r.bi() * this.injEnv) * accInj * 0.5; }

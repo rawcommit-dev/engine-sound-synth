@@ -151,6 +151,15 @@ export const PRESETS = {
     'trans.ratios': '3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69', 'trans.final': 4.44, 'trans.shiftTime': 60,
     'engine.bankInterval': 0.5, 'engine.body': 0.35, 'exhaust.feedback': 0.45,
     'acc.injectors': 0.35, 'acc.chain': 0.3,
+    // flat-plane V8 = two inline-4s firing alternately: identical banks (no detune), hard short pulses whose
+    // pitch comes from the firing rate, even-order rasp, big intake howl, short open pipes with little ring
+    'engine.bankInterval': 0, 'engine.basePitch': 95, 'engine.sweepStart': 1.5, 'engine.sweepTime': 8, 'engine.decay': 7, 'engine.overlap': 1.1,
+    'engine.click': 0.6, 'engine.clickTone': 3200, 'engine.harmonics': 0.7, 'engine.body': 0.55, 'engine.pitchRise': 5,
+    'engine.cylLevels': '1.06, 0.95, 1.03, 0.97, 1.05, 0.96, 1.02, 0.98', 'engine.cylPitch': 0.15, 'engine.cycleVar': 0.35,
+    'exhaust.length': 1.4, 'exhaust.feedback': 0.25, 'exhaust.damping': 0.45, 'exhaust.muffler': 0.15, 'exhaust.resonatorGain': 0,
+    'exhaust.scream': 0.8, 'exhaust.screamStart': 0.5, 'exhaust.noise': 0.35, 'exhaust.noiseColor': 2600, 'exhaust.crossover': 0.35,
+    'dist.drive': 2.2, 'dist.rpmDrive': 4, 'dist.asym': 0.3, 'eq.freqLo': 900, 'eq.freqHi': 2600, 'eq.gainHi': 9,
+    'intake.level': 0.75, 'intake.tone': 1100, 'intake.honk': 0.55, 'intake.track': 0.8,
   }),
   'lamborghini-murcielago': P({ car: 'Lamborghini Murciélago LP640', engine: 'L539 · 6.5 V12', group: 'Europe' }, 'V12', {
     'engine.idle': 900, 'engine.redline': 8000, 'engine.limiter': 8250, 'engine.inertia': 1.0,
