@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Engine Sound Synth — procedural engine audio</title>
 <meta name="description" content="Procedural car engine sound synthesizer for racing games on the Web Audio API: combustion pulses in firing order, exhaust, boost, gearbox, rev limiter, export of WAV loops and stems.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23111' stroke='%2314b8a6' stroke-width='6'/%3E%3Cpath d='M32 32 L48 18' stroke='%23fff' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23ffc800' stroke='%23121212' stroke-width='6'/%3E%3Cpath d='M32 32 L48 18' stroke='%23121212' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -30,7 +30,7 @@
     </div>
     <div class="stage-right">
       <div class="row">
-        <button id="power" class="btn power">▶ Start engine</button>
+        <button id="power" class="btn power">Start engine</button>
         <div class="seg" role="group" aria-label="Mode">
           <button data-mode="free" class="on">Free revving</button>
           <button data-mode="drive">Drive with gearbox</button>
@@ -61,7 +61,7 @@
           <option value="exhaust">At exhaust</option><option value="engine">Engine bay</option>
         </select>
         <button id="flyby" class="btn small" title="Fly-by past the camera (F key)">Fly-by (Doppler)</button>
-        <button id="quickExport" class="btn small accent">⬇ Export ZIP</button>
+        <button id="quickExport" class="btn small accent">Export ZIP</button>
       </div>
       <div class="row">
         <label class="lbl inline" for="env">Place</label>
@@ -116,7 +116,7 @@
         <label class="chk"><input id="exStems" type="checkbox" checked> stems of a demo run (idle → limiter → lift-off)</label>
       </div>
       <div class="row">
-        <button id="doExport" class="btn accent">⬇ Build ZIP</button>
+        <button id="doExport" class="btn accent">Build ZIP</button>
         <progress id="exProg" max="1" value="0" hidden></progress>
         <span id="exStatus" class="hint"></span>
       </div>
