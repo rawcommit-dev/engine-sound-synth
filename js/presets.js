@@ -18,7 +18,7 @@ export const DEFAULTS = {
   'engine.pressure': 0.8, 'engine.punch': 0.65,
   'engine.basePitch': 45, 'engine.sweepStart': 2.6, 'engine.sweepTime': 30, 'engine.decay': 22, 'engine.overlap': 1.4,
   'engine.click': 0.35, 'engine.clickTone': 2500, 'engine.harmonics': 0.25, 'engine.bankInterval': 0.7, 'engine.pitchRise': 7,
-  'engine.jitterTime': 1.5, 'engine.jitterPitch': 1.5, 'engine.jitterAmp': 2.5, 'engine.body': 0.35, 'engine.cylPitch': 0.3, 'engine.misfire': 0, 'engine.cycleVar': 0.45, 'engine.loadShape': 0.5, 'engine.sweepAdapt': 1, 'engine.idleWobble': 12, 'engine.idleRough': 1.5,
+  'engine.jitterTime': 1.5, 'engine.jitterPitch': 1.5, 'engine.jitterAmp': 2.5, 'engine.body': 0.35, 'engine.cylPitch': 0.3, 'engine.misfire': 0, 'engine.cycleVar': 0.45, 'engine.loadShape': 0.5, 'engine.sweepAdapt': 1, 'engine.idleWobble': 12, 'engine.idleRough': 1.5, 'engine.idleMode': 'stock',
   'engine.mechanical': 0.12, 'engine.knock': 0, 'engine.knockFreq': 3200,
   // exhaust
   'exhaust.profile': '', 'exhaust.orderMix': 0,
@@ -337,6 +337,7 @@ export const SCHEMA = [
       r('engine.cylVariance', 'Cylinder-to-cylinder level', 0, 0.5, 0.01, ''),
       r('engine.cylPitch', 'Cylinder-to-cylinder pitch', 0, 2, 0.05, 'st'),
       r('engine.misfire', 'Misfires at idle (2T 4-stroking)', 0, 0.6, 0.01, ''),
+      s('engine.idleMode', 'Idle character', [['stock', 'stock'], ['warm', 'warm, steady'], ['rough', 'rough'], ['cam', 'lumpy cam'], ['cold', 'cold start, fast idle']], 'idle-speed governor: how much the speed hunts and how unevenly cylinders burn'),
       r('engine.idleWobble', 'Idle rpm wander', 0, 80, 1, 'rpm'),
       r('engine.idleRough', 'Idle combustion roughness', 0, 5, 0.05, '×'),
       r('engine.cycleVar', 'Cycle-to-cycle combustion variation', 0, 1.5, 0.01, '', 'each firing burns differently: shape, length, click, body'),

@@ -57,3 +57,9 @@ Fold to mono, resample to 12 kHz and use a 2048-sample Hann window every 20 ms. 
 | Subaru | 10.61 → 5.11 | 10.09 → 4.99 |
 
 Check excerpts come from different times in the same recordings. The metric describes relative spectral balance during these pulls. It does not measure perceived realism, spatial acoustics, idle or lift-off.
+
+## Tooling and stage-3 texture
+
+`tools/calibration/` contains the renderer, metrics and evaluation used here (see ROADMAP.md). The Ferrari idle excerpt (30–34 s) comes from the Fi Exhaust recording; the Ferrari lift excerpt comes from the Valvetronic recording.
+
+Since stage 3, cycles of the order tables vary like a real engine (variants, harmonic groups, combustion coupling, crank speed scatter). The frame-wise band MAE above then includes the fluctuation of both signals: two seeds of the same synth already differ by 0.9–2.1 dB. Compare averages over several seeds and read band_bias for spectral balance.

@@ -29,6 +29,7 @@ const TONE_PROFILES = {
     idleGain: 0.30, coastGain: 0.52, idleLP: 320, coastLP: 1550, detail: 0.13,
     idleFlow: [280, 0.19], coastFlow: [1040, 0.41],
     idleMode: [255, 3.2, 0.24],
+    jet: 0.6, // share of tailpipe-jet flow noise vs port/collector flow noise
     orders: [1.5, 2.5, 3, 3.5, 5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 10, 12],
     levels: [[21,72,17,25,6,7,8,19,26,15,9,12,10,7], [29,66,15,12,13,10,18,14,20,15,15,19,11,6],
              [36,58,6,8,12,14,21,14,16,23,21,21,18,7], [36,51,9,11,16,17,20,17,17,30,26,15,10,5]],
@@ -41,6 +42,7 @@ const TONE_PROFILES = {
     idleGain: 0.145, coastGain: 0.34, idleLP: 4800, coastLP: 4600, detail: 1.4,
     idleFlow: [2600, 0.155], coastFlow: [1830, 0.30],
     idleMode: [980, 4, 0.22],
+    jet: 0.15,
     flap: true,
     orders: [4, 6, 8, 10, 12],
     levels: [[24,23,81,16,23], [63,11,64,12,17], [59,8,68,8,14], [43,27,66,6,20]],
@@ -52,6 +54,7 @@ const TONE_PROFILES = {
     coast: [[1, 1.5, 2, 2.5, 3, 4, 6, 8], [5, 9, 88, 10, 17, 23, 6, 4]],
     idleGain: 0.19, coastGain: 0.50, idleLP: 380, coastLP: 1200, detail: 0.28,
     idleMode: [153, 9, 2.8],
+    jet: 0.5,
     idleFlow: [1610, 0.085], coastFlow: [1420, 0.26],
     orders: [2, 2.5, 3, 4, 6, 8, 10, 12, 18, 20],
     levels: [[75,16,11,51,18,12,14,8,4,4], [94,7,12,17,12,7,8,6,4,4],
@@ -71,12 +74,70 @@ function cycleTable(orders, levels) {
   return table;
 }
 
+// Harmonic groups. Low orders follow the crank rigidly (phase-locked, slow
+// level changes); mid and high orders carry more of the cycle-to-cycle
+// scatter of combustion and gas flow. [max order, amp sigma (ln), phase sigma (rad),
+// cycles per variant crossfade]
+const GROUPS = [[4.01, 0.06, 0.05, 3], [9.01, 0.2, 0.42, 1], [99, 0.34, 1.0, 0.5]];
+const VARIANTS = 6;
+
+// Deterministic set of working-cycle variants per group. The order levels were
+// measured as mean dB, so each order keeps its geometric-mean amplitude over the
+// set: the long-term dB spectrum stays calibrated while successive cycles differ.
+function variantBank(orders, levels, seed) {
+  let s = seed >>> 0 || 1;
+  const uni = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s + 0.5) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(uni())) * Math.cos(TAU * uni());
+  const bank = GROUPS.map(() => Array.from({ length: VARIANTS }, () => new Float32Array(1025)));
+  for (let j = 0; j < orders.length; j++) {
+    const order = orders[j];
+    const g = GROUPS.findIndex(x => order < x[0]);
+    const [, aS, pS] = GROUPS[g];
+    const amps = Array.from({ length: VARIANTS }, () => Math.exp(aS * gauss()));
+    const norm = Math.exp(amps.reduce((a, x) => a + Math.log(x), 0) / VARIANTS);
+    for (let v = 0; v < VARIANTS; v++) {
+      const amp = levels[j] * 0.01 * amps[v] / norm;
+      const ph = order * order * 0.73 + pS * gauss();
+      const table = bank[g][v];
+      for (let i = 0; i < 1024; i++) table[i] += amp * Math.sin(TAU * order * i / 512 + ph);
+    }
+  }
+  for (const group of bank) for (const table of group) table[1024] = table[0];
+  return bank;
+}
+
 // Build once at module load, outside the audio callback.
-for (const profile of Object.values(TONE_PROFILES)) {
+for (const [key, profile] of Object.entries(TONE_PROFILES)) {
   profile.tables = profile.levels.map(row => cycleTable(profile.orders, row));
   profile.idleTable = cycleTable(...profile.idle);
   profile.coastTable = cycleTable(...profile.coast);
+  const seed = key.length * 7919;
+  profile.banks = profile.levels.map((row, i) => variantBank(profile.orders, row, seed + i * 101));
+  profile.idleBank = variantBank(...profile.idle, seed + 17);
+  profile.coastBank = variantBank(...profile.coast, seed + 29);
 }
+
+// Expected correlation between two variants of a group (phase scatter only).
+const GROUP_RHO = GROUPS.map(g => Math.exp(-g[2] * g[2]));
+// Sum of all groups, each crossfading between its current and next variant.
+// `gain` already contains the power-preserving crossfade normalization.
+function sampleBank(bank, phase, cur, nxt, w, gain) {
+  let y = 0;
+  for (let g = 0; g < 3; g++) {
+    const a = sampleCycle(bank[g][cur[g]], phase);
+    y += gain[g] * (a + w[g] * (sampleCycle(bank[g][nxt[g]], phase) - a));
+  }
+  return y;
+}
+
+// Idle speed governor modes: [disturbance (rpm), damping, natural freq (Hz), idle offset (rpm), burn scatter ×]
+const IDLE_MODES = {
+  stock: [7, 0.45, 1.1, 0, 1],
+  warm: [3.5, 0.6, 1.3, 0, 0.8],
+  rough: [16, 0.3, 0.9, 0, 1.45],
+  cam: [26, 0.22, 0.62, 120, 1.9],
+  cold: [11, 0.4, 1.0, 260, 1.25],
+};
 
 function sampleCycle(table, phase) {
   const i = phase | 0;
@@ -86,6 +147,7 @@ const OUT = 0.55; // output headroom
 const STEMS = ['engine', 'exhaust', 'intake', 'turbo', 'supercharger', 'transmission', 'pops', 'chassis'];
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const strengthOf = (cv) => clamp(cv, 0, 1.5);
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const dbToGain = (d) => Math.pow(10, d / 20);
 const parseNums = (s) => String(s == null ? '' : s).split(/[^0-9.+-]+/).filter(Boolean).map(Number).filter((x) => Number.isFinite(x));
@@ -194,6 +256,14 @@ class EngineDSP {
     // Per-voice noise consumption varies with header delay and overlap.
     // Keep that randomness out of ignition timing and the other stems.
     this.pipeRng = new Rng((opts.seed || 1234567) ^ 0x5ca1ab1e);
+    // Texture randomness (cycle variants, group levels, governor) has its own stream.
+    this.texRng = new Rng((opts.seed || 1234567) ^ 0x7e57c0de);
+    this.vCur = new Int32Array([0, 1, 2]); this.vNxt = new Int32Array([3, 4, 5]); this.vW = new Float64Array(3);
+    this.gGain = new Float64Array([1, 1, 1]); this.gTarget = new Float64Array([1, 1, 1]);
+    this.gSlow = new Float64Array(3); this.gFast = new Float64Array(3);
+    this.slotQ = new Float64Array(17).fill(1); this.resid = new Float64Array(33);
+    this.crankVel = 0; this.crankTheta = 0;
+    this.govX = 0; this.govV = 0; this.govD = 0;
     this.voices = Array.from({ length: 64 }, () => new Voice());
     this.bursts = Array.from({ length: 24 }, () => new Burst());
     this.rpmS = opts.rpm || 800; this.thrS = opts.throttle || 0; this.prevThrT = this.thrS;
@@ -225,7 +295,7 @@ class EngineDSP {
     const bq = () => new Biquad();
     this.f = {
       blockDC: bq(), mounts: bq(), preA: bq(), preB: bq(),
-      closedA: bq(), closedB: bq(), breath: bq(), breathLP: bq(), grain: bq(), idleMode: bq(), idleLP: bq(),
+      closedA: bq(), closedB: bq(), breath: bq(), breathLP: bq(), grain: bq(), grainT: bq(), idleMode: bq(), idleLP: bq(),
       portA: bq(), portB: bq(), flowA: bq(), flowB: bq(), airbox: bq(), blockMode: bq(),
       clkA: bq(), clkB: bq(), engLP: bq(), engLP2: bq(), mech: bq(), knock: bq(),
       nzA: bq(), nzB: bq(), pkA: bq(), pkB: bq(), loA: bq(), loB: bq(), mufA: bq(), mufB: bq(), mufA2: bq(), mufB2: bq(),
@@ -444,8 +514,16 @@ class EngineDSP {
     const cv = this.cfg.cycleVar, ld = this.cfg.load, lf = this.cfg.loadShape * (2 * ld - 1);
     this.cq = 0.55 * this.cq + 0.45 * r.bi();
     this.burnDrift += 0.12 * (this.cq - this.burnDrift);
-    const kv = cv * (1 - 0.23 * ld) * (1 - 0.18 * t);
-    const q = this.cq * kv, u1 = r.bi() * kv, u2 = r.bi() * kv, u3 = r.bi() * kv;
+    const kv = cv * (1 - 0.23 * ld) * (1 - 0.18 * t) * this.cfg.burnMul;
+    // Residual gas couples successive cycles of one cylinder: a weak burn
+    // leaves unburnt charge that strengthens the next one (and vice versa).
+    const q = this.cq * kv - 0.35 * (1 - ld) * (1 - ld) * this.resid[cyl], u1 = r.bi() * kv, u2 = r.bi() * kv, u3 = r.bi() * kv;
+    this.resid[cyl] = q;
+    const strength = Math.max(0.25, 1 + 0.55 * q + 0.25 * u3);
+    this.slotQ[ev] = strength;
+    // Torque scatter changes crank speed through the flywheel inertia;
+    // the same impulse matters less at higher speed (Δω/ω ∝ 1/ω²).
+    this.crankVel += this.cfg.crankKick * (strength - 1);
     this.shapeTarget = u2;
     v.f0 *= Math.pow(2, 0.6 * u1 / 12);
     v.fd *= Math.max(0.15, (1 + 0.7 * u2 + 0.3 * q) * (1 + 0.25 * lf));
@@ -513,7 +591,7 @@ class EngineDSP {
       sweepTime: Math.max(0.001, this.num('engine.sweepTime', 30) / 1000), decay: Math.max(0.001, this.num('engine.decay', 20) / 1000),
       overlap: clamp(this.num('engine.overlap', 1.4), 0.3, 4), body: this.num('engine.body', 0.35), click: this.num('engine.click', 0.3), vtecSemis: vt * 1.5,
       cycleVar: clamp(this.num('engine.cycleVar', 0), 0, 1.5), loadShape: clamp(this.num('engine.loadShape', 0), 0, 1), load: this.thrS,
-      rattleExc: 0, hangRate: 0, popP: 0, alsP: 0,
+      rattleExc: 0, hangRate: 0, popP: 0, alsP: 0, burnMul: 1, crankKick: 0,
     };
     const harm = this.num('engine.harmonics', 0.2) + vt * 0.25;
     const load = thr0;
@@ -556,6 +634,11 @@ class EngineDSP {
       breathGain = profile.idleFlow[1] + coast * (profile.coastFlow[1] - profile.idleFlow[1]);
     }
     const motionK = 1 - Math.exp(-1 / (0.008 * sr));
+    const velMul = Math.exp(-1 / (0.2 * sr)), thetaMul = Math.exp(-1 / (1.5 * sr)), gainK = 1 - Math.exp(-1 / (0.006 * sr));
+    const vCur = this.vCur, vNxt = this.vNxt, vW = this.vW, gGain = this.gGain, gTarget = this.gTarget, slotQ = this.slotQ;
+    const gMix = this.gMix || (this.gMix = new Float64Array(3));
+    let bankLo = null, bankHi = null;
+    if (this.profile) { bankLo = this.profile.banks[Math.max(0, this.profile.tables.indexOf(lower))]; bankHi = this.profile.banks[Math.max(0, this.profile.tables.indexOf(upper))]; }
     const driftK = 1 - Math.exp(-1 / (0.046 * sr));
     const levelK = 1 - Math.exp(-1 / (0.012 * sr));
     const levelDecay = Math.exp(-Math.max(1, this.rpmS * this.n / (60 * this.revsPerCycle)) / (sr * 12));
@@ -672,6 +755,41 @@ class EngineDSP {
       this.wob = (this.wob || 0) + ((this.wobTarget || 0) - (this.wob || 0)) * (1 - Math.exp(-N / sr / 0.35));
     }
     const wobOff = wobAmt > 0 ? wobAmt * this.wob * (1 - tb) * (1 - tb) : 0;
+    // ---- idle speed governor ----
+    // Closed throttle near idle: the ECU trims air and spark against combustion
+    // scatter. A damped second-order loop driven by slow torque noise makes the
+    // speed hunt the way a real idle does, instead of sitting on a fixed pitch.
+    const tex = this.texRng;
+    const idleMode = IDLE_MODES[P['engine.idleMode']] || IDLE_MODES.stock;
+    const govW = (1 - load) * (1 - smoothstep(idle * 1.08, idle * 1.6, rpmT));
+    {
+      const wn = TAU * idleMode[2], zeta = idleMode[1];
+      const sig = idleMode[0] * (1 + 0.02 * wobAmt);
+      this.govD += (-this.govD * dtB / 0.25) + sig * Math.sqrt(2 * dtB / 0.25) * 1.7 * tex.bi() + 0.8 * sig * (this.cq - this.govD / Math.max(1, sig)) * dtB * 4;
+      this.govV += (wn * wn * (this.govD - this.govX) - 2 * zeta * wn * this.govV) * dtB;
+      this.govX += this.govV * dtB;
+    }
+    const govOff = this.govX * govW;
+    this.cfg.burnMul = 1 + (idleMode[4] - 1) * govW;
+    this.cfg.crankKick = 0.003 * Math.min(4, Math.pow(idle / Math.max(idle, this.rpmS), 2)) * (1 - load) * (1 - load);
+    // ---- harmonic group levels: slow and fast correlated drift per group ----
+    {
+      const slowK = dtB / 0.7, fastK = dtB / 0.06;
+      const SL = [0.04, 0.09, 0.15], FA = [0.015, 0.07, 0.13];
+      for (let g = 0; g < 3; g++) {
+        this.gSlow[g] += -this.gSlow[g] * slowK + SL[g] * Math.sqrt(2 * slowK) * 1.7 * tex.bi();
+        this.gFast[g] += -this.gFast[g] * fastK + FA[g] * Math.sqrt(2 * fastK) * 1.7 * tex.bi();
+        const x = this.gSlow[g] + this.gFast[g] + (g === 0 ? 0.5 : 0.25) * (this.pressureDrift || 0) * strengthOf(this.cfg.cycleVar);
+        this.gTarget[g] = Math.exp(x); // zero mean in dB, like the measured levels
+      }
+    }
+    // ---- turbulent flow noise (Strouhal) ----
+    const diamM = clamp(this.num('exhaust.diameter', 60), 25, 130) / 1000;
+    const gasU = 14 + 120 * (0.22 + 0.78 * load) * this.rpmS / 6000; // mean tailpipe velocity, m/s
+    // Tailpipe jet: Strouhal peak St·U/D moves with gas speed (rpm, load).
+    // The port/collector source keeps its fixed duct resonance (set in rebuild).
+    f.grainT.set('bp', clamp(0.2 * gasU / diamM, 80, 3000), 0.7, 0, sr);
+    const uScale = clamp(Math.pow(gasU / 85, 3), 0.05, 1.4);
     // exhaust pipe: gas temperature (load, rpm) changes the speed of sound, turbulence wobbles it a little —
     // so the pipe resonances move like in a real pipe instead of sitting still like a comb filter
     this.exWT -= N / sr; if (this.exWT <= 0) { this.exWTarget = r.bi(); this.exWT = 0.08 + 0.25 * r.next(); }
@@ -680,7 +798,7 @@ class EngineDSP {
     const dAe = this.dA * tempK, dBe = this.dB * tempK;
     const runner = this.runnerDelay * tempK;
     const fb2 = this.fb * 0.8;
-    const rpmTarget = Math.min(rpmT, limRpm);
+    const rpmTarget = Math.min(rpmT + idleMode[3] * govW, limRpm);
     const kR = 1 - Math.exp(-1 / (0.025 * sr)), kT = 1 - Math.exp(-1 / (0.035 * sr)), kTrem = 1 - Math.exp(-1 / (0.0015 * sr));
     const bovMul = Math.exp(-1 / (sr * (0.25 + 0.3 * this.bovAmp))), bovAttK = 1 / (0.006 * sr);
     const mechMul = Math.exp(-1 / (0.003 * sr));
@@ -701,7 +819,8 @@ class EngineDSP {
       // Torque varies from firing to firing. Inertia smooths the speed change
       // and the effect becomes smaller as the flywheel speeds up.
       this.crankRipple += (this.cq - this.crankRipple) * motionK;
-      rpmE = this.rpmS + wobOff + rough * (6 + 45 * idling) * this.crankRipple;
+      this.crankVel *= velMul;
+      rpmE = this.rpmS + wobOff + govOff + rough * (6 + 45 * idling) * this.crankRipple + this.crankVel * this.rpmS;
       let cut = false;
       if (limActive) {
         this.limPh += limRate * invSr; if (this.limPh >= 1) this.limPh -= 1;
@@ -722,6 +841,18 @@ class EngineDSP {
       this.drawLP += (this.draw - this.drawLP) * drawK;
       this.draw *= drawMul;
       this.ph += dp;
+      this.crankTheta = this.crankTheta * thetaMul + this.crankVel * dp;
+      for (let g = 0; g < 3; g++) {
+        gGain[g] += (gTarget[g] - gGain[g]) * gainK;
+        vW[g] += dp / GROUPS[g][3];
+        { const w = vW[g] >= 1 ? 0 : vW[g], rho = GROUP_RHO[g];
+          gMix[g] = gGain[g] / Math.sqrt((1 - w) * (1 - w) + w * w + 2 * w * (1 - w) * rho); }
+        if (vW[g] >= 1) {
+          vW[g] -= 1; vCur[g] = vNxt[g];
+          let v = (this.texRng.next() * (VARIANTS - 1)) | 0; if (v >= vCur[g]) v++;
+          vNxt[g] = v;
+        }
+      }
       let guard = n + 1;
       while (this.ph >= evPhase[this.nextEv] && guard-- > 0) {
         const os = (this.ph - evPhase[this.nextEv]) / dp;
@@ -811,12 +942,20 @@ class EngineDSP {
         this.pulseShape += (this.shapeTarget - this.pulseShape) * motionK;
         this.pressureDrift += (this.burnDrift - this.pressureDrift) * driftK;
         const skew = this.pulseShape * (0.011 + 0.008 * closed) * Math.sin(TAU * this.ph * n);
-        const phase = ((this.ph + 2 + wobble * (0.032 - 0.023 * idling) + skew) % 1) * 1024;
-        const a = sampleCycle(lower, phase);
-        // Flow separation follows the pressure peaks. Let the moving
-        // spectrum excite a fixed port resonance as well as the crank orders.
-        const cycle = a + blend * (sampleCycle(upper, phase) - a);
-        const grain = f.grain.run(noiseA * (0.38 + Math.abs(cycle))) * grainGain;
+        const phase = ((this.ph + 2 + this.crankTheta + wobble * (0.032 - 0.023 * idling) + skew) % 1) * 1024;
+        // Per-firing burn strength, interpolated between the last two events
+        // so a new value only takes effect from zero weight (no steps).
+        const sx = Math.min(n - 1e-9, Math.max(0, this.ph) * n), si = sx | 0, sf = sx - si;
+        const sPrev = slotQ[si === 0 ? n - 1 : si - 1];
+        const burn = sPrev + (slotQ[si] - sPrev) * sf;
+        const a = sampleBank(bankLo, phase, vCur, vNxt, vW, gMix);
+        const cycle = (a + blend * (sampleBank(bankHi, phase, vCur, vNxt, vW, gMix) - a)) * burn;
+        // Turbulent flow noise: dipole power ∝ U^6, so amplitude ∝ |v|^3 of the
+        // instantaneous pulse velocity, centred on the Strouhal frequency.
+        const vel = Math.abs(cycle) * 1.6;
+        const jet = noiseA * (0.3 + vel * Math.sqrt(vel)) * uScale;
+        const jw = profile.jet;
+        const grain = (f.grain.run(noiseA * (0.38 + Math.abs(cycle))) * (1 - jw) + f.grainT.run(jet) * jw) * grainGain;
         const tone = (cycle * (0.50 + 0.24 * wobble + rough * this.pressureDrift) + grain) *
           this.orderEnvelope * exLoud * this.trem * decelG;
         const driveMix = orderMix * (1 - closed);
@@ -833,9 +972,9 @@ class EngineDSP {
           // A fixed, flow-excited resonance broadens the narrow idle peaks
           // without locking every component to the same rotating waveform.
           const mode = f.idleLP.run(f.idleMode.run(noiseA * (0.45 + this.mechEnv + ea + eb)));
-          const idleBody = sampleCycle(profile.idleTable, idlePhase) * profile.idleGain +
+          const idleBody = sampleBank(profile.idleBank, idlePhase, vCur, vNxt, vW, gMix) * burn * profile.idleGain +
             mode * profile.idleMode[2] * this.cfg.body * 2;
-          const braking = sampleCycle(profile.coastTable, phase) * profile.coastGain;
+          const braking = sampleBank(profile.coastBank, phase, vCur, vNxt, vW, gMix) * profile.coastGain;
           const pressure = 1 + rough * (this.pressureDrift + 0.36 * this.orderMotion);
           const breath = f.breathLP.run(f.breath.run(noiseA)) * breathGain *
             (0.38 + Math.min(1.5, ea + eb) + (0.65 + 1.6 * idling) * this.mechEnv);
