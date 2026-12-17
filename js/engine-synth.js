@@ -28,15 +28,30 @@ export const ENVIRONMENTS = {
 };
 const LISTENER_KEYS = (k) => k === 'mix.camera' || k === 'mix.reverb' || k.startsWith('env.');
 
-export function makeImpulse(ctx, seconds = 2.2, decay = 3.2, bright = 0.6) {
-  const len = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(2, len, ctx.sampleRate);
-  const pre = Math.floor(ctx.sampleRate * 0.012); // tail starts after the early reflections
+// Diffuse field. The low band takes the full RT60 to decay by 60 dB.
+// The upper bands lose energy faster on each reflection.
+export function makeImpulse(ctx, seconds = 2.2, decay = 3.2, bright = 0.6, onset = 0.012) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * seconds), buf = ctx.createBuffer(2, len, sr);
+  const pre = Math.floor(sr * onset);
+  const pole = hz => 1 - Math.exp(-2 * Math.PI * hz / sr);
+  const k0 = pole(55), k1 = pole(410), k2 = pole(3100);
+  const fall = Math.exp(-Math.log(1000) / Math.max(1, len - pre));
+  const midFall = fall ** (1 + decay * 0.11), hiFall = fall ** (2.1 / bright);
+  let seed = 294827;
   for (let ch = 0; ch < 2; ch++) {
-    const d = buf.getChannelData(ch); let lp = 0;
-    for (let i = 0; i < len; i++) {
-      const t = i / len; lp += (Math.random() * 2 - 1 - lp) * Math.max(0.03, bright - (bright * 0.8) * t); // highs die first
-      d[i] = i < pre ? 0 : lp * Math.pow(1 - t, decay) * (i < pre + 400 ? (i - pre) / 400 : 1);
+    const d = buf.getChannelData(ch);
+    let sub = 0, bass = 0, mid = 0, loEnv = 1, midEnv = 1, hiEnv = 1, energy = 0;
+    for (let i = pre; i < len; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const x = seed / 2147483648 - 1;
+      sub += k0 * (x - sub); bass += k1 * (x - bass); mid += k2 * (x - mid);
+      const build = Math.min(1, (i - pre) / (sr * 0.028));
+      d[i] = build * ((bass - sub) * loEnv + (mid - bass) * midEnv * 0.72 + (x - mid) * hiEnv * bright * 0.45);
+      energy += d[i] * d[i];
+      loEnv *= fall; midEnv *= midFall; hiEnv *= hiFall;
     }
+    const scale = 0.42 / Math.sqrt(energy || 1);
+    for (let i = pre; i < len; i++) d[i] *= scale;
   }
   return buf;
 }
@@ -113,7 +128,7 @@ export class EngineSynth extends EventTarget {
   shift(dir) { const s = this.sim; if (s.mode !== 'drive' || s.shiftT > 0) return; const ng = s.gear + dir; if (ng < 1 || ng > this._ratios().length) return; this._beginShift(ng); }
   trigger(name, value) { if (this.node) this.node.port.postMessage({ type: 'trigger', name, value }); }
   flyby(seconds = 6) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.sim.flyby > 0) return;
     const ctx = this.ctx, t0 = ctx.currentTime + 0.05, n = 240, v = 300 / seconds, h = 7, c = 343;
     const dl = new Float32Array(n), pan = new Float32Array(n), gn = new Float32Array(n), lp = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -122,11 +137,13 @@ export class EngineSynth extends EventTarget {
       lp[i] = clamp(22000 * Math.pow(12 / d, 0.9), 900, 20000);
     }
     const D = this.dop;
+    D.gain.gain.setValueAtTime(D.gain.gain.value, ctx.currentTime);
+    D.gain.gain.linearRampToValueAtTime(0, t0 - 0.002);
     [[D.delay.delayTime, dl], [D.pan.pan, pan], [D.gain.gain, gn], [D.lp.frequency, lp]].forEach(([p, arr]) => { p.cancelScheduledValues(t0); p.setValueCurveAtTime(arr, t0, seconds); });
     const end = t0 + seconds + 0.02;
     D.delay.delayTime.setValueAtTime(0, end); D.pan.pan.setValueAtTime(0, end); D.lp.frequency.setValueAtTime(20000, end);
     D.gain.gain.setValueAtTime(0, end); D.gain.gain.linearRampToValueAtTime(1, end + 0.3);
-    this.sim.flyby = seconds + 0.1;
+    this.sim.flyby = seconds + 0.4;
   }
   get analyser() { return this.an; }
 
@@ -157,19 +174,21 @@ export class EngineSynth extends EventTarget {
     this.envBoom = ctx.createBiquadFilter(); this.envBoom.type = 'peaking'; this.envBoom.Q.value = 1.2; this.envBoom.gain.value = 0;
     this.distG = ctx.createGain(); this.air = ctx.createBiquadFilter(); this.air.type = 'lowpass'; this.air.Q.value = 0.5;
     this.gSum.connect(this.distG).connect(this.air).connect(this.envBoom);
-    const post = this.envBoom;
-    this.dry = ctx.createGain(); this.wet = ctx.createGain(); this.erSum = ctx.createGain();
-    post.connect(this.dry);
-    this.conv = ctx.createConvolver(); this.convPre = ctx.createGain(); post.connect(this.convPre).connect(this.conv).connect(this.wet);
-    this.erLP = ctx.createBiquadFilter(); this.erLP.type = 'lowpass'; this.erLP.frequency.value = 7000; post.connect(this.erLP);
-    this.taps = Array.from({ length: 10 }, () => { const d = ctx.createDelay(1.2), g = ctx.createGain(), p = ctx.createStereoPanner(); g.gain.value = 0; this.erLP.connect(d).connect(g).connect(p).connect(this.erSum); return { d, g, p }; });
-    this.envKey = null;
+    // Apply motion to the source before exciting stationary walls and reverb.
     const dop = { delay: ctx.createDelay(1.5), pan: ctx.createStereoPanner(), gain: ctx.createGain(), lp: ctx.createBiquadFilter() };
-    dop.delay.delayTime.value = 0; dop.lp.type = 'lowpass'; dop.lp.frequency.value = 20000;
+    dop.lp.type = 'lowpass'; dop.lp.frequency.value = 20000;
     this.dop = dop;
-    this.dry.connect(dop.delay); this.wet.connect(dop.delay); this.erSum.connect(dop.delay);
-    dop.delay.connect(dop.lp).connect(dop.pan).connect(dop.gain);
+    this.envBoom.connect(dop.delay).connect(dop.lp).connect(dop.gain);
+    const post = dop.gain;
+    this.dry = ctx.createGain(); this.wet = ctx.createGain(); this.erSum = ctx.createGain();
+    post.connect(dop.pan).connect(this.dry);
+    this.convPre = ctx.createGain();
+    this.convPre.channelCount = 1; this.convPre.channelCountMode = 'explicit';
+    post.connect(this.convPre);
+    this.erLP = ctx.createBiquadFilter(); this.erLP.type = 'lowpass'; this.convPre.connect(this.erLP);
+    this.envKey = null;
     this.master = ctx.createGain();
+    this.dry.connect(this.master); this.wet.connect(this.master); this.erSum.connect(this.master);
     this.comp = ctx.createDynamicsCompressor();
     this.comp.threshold.value = -16; this.comp.ratio.value = 3; this.comp.knee.value = 8; this.comp.attack.value = 0.005; this.comp.release.value = 0.12;
     this.lim = ctx.createDynamicsCompressor();
@@ -177,9 +196,38 @@ export class EngineSynth extends EventTarget {
     this.out = ctx.createGain(); this.out.gain.value = 0;
     this.an = ctx.createAnalyser(); this.an.fftSize = 4096; this.an.smoothingTimeConstant = 0.6;
     this.distPost = ctx.createGain(); // distance attenuation after the dynamics, so the compressor does not undo it
-    dop.gain.connect(this.master).connect(this.comp).connect(this.lim).connect(this.distPost).connect(this.out);
+    this.master.connect(this.comp).connect(this.lim).connect(this.distPost).connect(this.out);
     this.out.connect(this.an); this.out.connect(ctx.destination);
     this._applyMix();
+  }
+  _changeEnvironment(key, env, now) {
+    // Crossfade whole reflection paths. Sweeping a live delay from a tunnel
+    // tap to a mountain echo would cause a large, audible pitch bend.
+    const ctx = this.ctx;
+    if (this.conv) {
+      const { conv, taps, tail } = this;
+      tail.gain.setTargetAtTime(0, now, 0.045);
+      taps.forEach(tp => tp.g.gain.setTargetAtTime(0, now, 0.035));
+      setTimeout(() => {
+        this.convPre.disconnect(conv); tail.disconnect();
+        taps.forEach(tp => { this.erLP.disconnect(tp.d); tp.p.disconnect(); });
+      }, 350);
+    }
+    this.envKey = key;
+    this.taps = env.er.map(e => {
+      const d = ctx.createDelay(1.2), g = ctx.createGain(), p = ctx.createStereoPanner();
+      g.gain.value = 0; p.pan.value = e[2];
+      this.erLP.connect(d).connect(g).connect(p).connect(this.erSum);
+      return { d, g, p };
+    });
+    this.conv = ctx.createConvolver();
+    this.conv.normalize = false;
+    const onset = env.er.length ? Math.min(0.15, env.er[0][0] / 1000 + 0.016) : 0.028;
+    this.conv.buffer = makeImpulse(ctx, env.rt, env.shape, env.bright, onset);
+    this.tail = ctx.createGain();
+    this.tail.gain.value = 0;
+    this.tail.gain.setTargetAtTime(1, now, 0.045);
+    this.convPre.connect(this.conv).connect(this.tail).connect(this.wet);
   }
   _applyMix() {
     if (!this.ctx || !this.stemGains) return;
@@ -210,20 +258,28 @@ export class EngineSynth extends EventTarget {
     const hs = 0.35, hl = cam.h; // source / listener height → ground reflection path difference
     const dt = hl > 0 ? (Math.hypot(d, hl + hs) - Math.hypot(d, hl - hs)) / 343 : 0;
     this.gDel.delayTime.setTargetAtTime(clamp(dt, 0, 0.045), now, 0.05);
-    this.gGain.gain.setTargetAtTime(hl > 0 ? env.ground * 0.8 : 0, now, 0.05);
+    const groundRatio = Math.hypot(d, hl - hs) / Math.hypot(d, hl + hs);
+    this.gGain.gain.setTargetAtTime(hl > 0 ? env.ground * groundRatio * 0.63 : 0, now, 0.05);
     this.envBoom.frequency.value = env.boom ? env.boom.f : 120;
-    this.envBoom.gain.setTargetAtTime(env.boom ? env.boom.g * cam.wet : 0, now, 0.05);
+    this.envBoom.gain.setTargetAtTime(env.boom ? env.boom.g * cam.wet * Math.min(1, amt) * 0.6 : 0, now, 0.05);
     const far = cam.dist == null ? clamp(Math.sqrt(d / 6), 0.6, 4) : 0.6; // the farther, the more space relative to the direct sound
     const wet = env.wet * amt * cam.wet * far;
-    this.wet.gain.setTargetAtTime(wet * 0.9, now, 0.05); this.dry.gain.setTargetAtTime(1 / (1 + wet * 0.4), now, 0.05);
+    this.wet.gain.setTargetAtTime(wet * 0.74, now, 0.05); this.dry.gain.setTargetAtTime(1 / (1 + wet * 0.4), now, 0.05);
+    this.erLP.frequency.setTargetAtTime(1600 + 5200 * env.bright, now, 0.05);
+    const key = p['env.type'] || 'open';
+    const changed = key !== this.envKey;
+    if (changed) this._changeEnvironment(key, env, now);
     this.taps.forEach((tp, i) => {
       const e = env.er[i];
-      tp.d.delayTime.setTargetAtTime(e ? e[0] / 1000 : 0.01, now, 0.02);
-      tp.g.gain.setTargetAtTime(e ? e[1] * amt * cam.wet * Math.min(1.6, far) : 0, now, 0.05);
-      tp.p.pan.setTargetAtTime(e ? e[2] : 0, now, 0.05);
+      // Infer lateral image-source separation from the reference delay at 6 m.
+      const extra = 0.343 * e[0];
+      const path = Math.sqrt(d * d + extra * (12 + extra));
+      const relative = Math.min(2, d * (6 + extra) / (6 * path));
+      const delay = (path - d) / 343;
+      if (changed) tp.d.delayTime.value = delay;
+      else tp.d.delayTime.setTargetAtTime(delay, now, 0.05);
+      tp.g.gain.setTargetAtTime(e[1] * amt * cam.wet * relative, now, 0.05);
     });
-    const key = p['env.type'] || 'open';
-    if (key !== this.envKey) { this.envKey = key; this.conv.buffer = makeImpulse(this.ctx, env.rt, env.shape, env.bright); }
     this.master.gain.setTargetAtTime(dbToGain(+p['mix.master'] || 0) * 1.5, now, 0.05);
   }
   _sendGear() { if (this.node) this.node.port.postMessage({ type: 'gear', value: this.sim.gear }); }
@@ -284,8 +340,10 @@ export class EngineSynth extends EventTarget {
       s.speed = Math.max(0, s.speed + (drive - drag - engBrake) * dt);
       const coupled = this._coupled(s.gear, s.speed);
       // clutch slip at low speed
-      let target = coupled;
-      if (coupled < idle * 1.15) target = thrOut > 0.05 ? Math.max(coupled, idle + 0.32 * range * thrOut) : idle;
+      // Hold launch rpm until road speed catches up, avoiding a sudden rpm drop
+      // as the clutch starts to engage.
+      const launch = s.gear === 1 ? 0.24 * range * thrOut : 0;
+      const target = Math.max(coupled, idle + launch);
       const follow = s.shiftT > 0 ? Math.min(1, dt / Math.max(0.02, s.shiftDur * 0.45)) : Math.min(1, dt * 14 / inertia);
       s.rpm += (target - s.rpm) * follow;
       if (s.rpm >= lim) s.rpm = lim;

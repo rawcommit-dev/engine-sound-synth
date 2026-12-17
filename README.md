@@ -1,6 +1,6 @@
 # Engine Sound Synth · procedural car engine audio for racing games
 
-**A deeply tweakable engine sound synthesizer that runs in the browser. No recordings: every combustion event is a short synthetic "kick", fired in the engine's real firing order on the audio clock. Export seamless rpm loops, stems and one-shots for your game.**
+**A browser synthesizer that generates each cylinder firing on the audio clock without recordings. Export seamless rpm loops, stems and one-shots for your game.**
 
 [![Visits](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth.svg?view=total&label=demo%20visits&color=14b8a6)](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth/)
 
@@ -10,9 +10,11 @@
 
 ## How it works
 
-The trick comes from drum programming: take a kick drum and play the pattern very fast. One kick is one cylinder firing.
+Mustang GT, Ferrari 458 and Impreza STI use [calibrated engine orders](docs/calibration.md) at idle, under load and during throttle lift. The exhaust settings let you adjust their contribution.
 
-1. **Pulse.** A sine with a fast pitch drop (e.g. 120 → 45 Hz in ~30 ms), a noise click on the attack and an exponential decay. Each pulse is cut with a short fade before the next firing, so high rpm never smears.
+In **Combustion pulse**, raise **Exhaust pressure pulse** (`engine.pressure`, default 0.8) to sharpen individual exhaust beats. Raise **Throttle punch** (`engine.punch`, default 0.65) to accent rapid throttle openings. This accent fades under steady load, so audition it during acceleration. For a game using fixed-load loops, capture a throttle transition separately if you want that accent.
+
+1. **Pulse.** Cylinder impacts excite a block resonance and opposing banks drive a low rocking mode. Intake pulses follow a separate crank phase and continue through ignition cuts. Exhaust pulses combine a pitched body, a short pressure front and a negative tail. They arrive at the collector according to each header delay. The primary runner and airbox resonances stay roughly fixed as the firing rate rises. These are acoustic approximations tuned for games.
 2. **Firing order and banks.** Pulses fire in the real order (V8 cross-plane `1-8-4-3-6-5-7-2`, banks A = 1,3,5,7 / B = 2,4,6,8 → the uneven `A-B-B-A-B-A-A-B` burble). The two banks are tuned apart (semitone, minor third, fifth, octave), which is the main timbre control. Uneven crank intervals (V-twin 315°/405°, odd-fire V6), per-cylinder header delays (Subaru rumble), per-cylinder pitch and level differences, turbulent body noise inside each pulse, idle misfires (2-stroke) and ±1–3 % jitter in time, pitch and level are all configurable.
 3. **Audio-clock scheduling.** Firing frequency = rpm / 60 × cylinders / 2 for a 4-stroke (V8 at 1000 rpm ≈ 66.7 Hz). The AudioWorklet accumulates a continuous cycle phase and fires a pulse when the phase crosses the next event, with sub-sample offset. No timers, no frame-rate dependence, no clicks when rpm changes.
 4. **One knob drives everything.** `t = (rpm − idle) / (redline − idle)` feeds curves (linear, pow, smoothstep, exp or a table) for pulse pitch (+0…+7 semitones), a peaking EQ (800 Hz → 2.5 kHz, +0 → +6 dB), exhaust noise, distortion and the high-rpm scream above t ≈ 0.8. Throttle adds drive and low end; lift-off gets quieter and crackles.

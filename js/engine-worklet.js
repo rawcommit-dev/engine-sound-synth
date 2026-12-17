@@ -2,8 +2,8 @@
  * Engine Sound Synth — AudioWorklet DSP core.
  *
  * The engine is NOT built from recordings. Every combustion event is a short
- * synthetic "kick" (sine with a fast pitch drop + noise click + exponential
- * decay). Events are scheduled on the audio clock from a continuous cycle
+ * pressure pulse with a pitched body and a turbulent attack.
+ * Events are scheduled on the audio clock from a continuous cycle
  * phase, in firing order, with per-bank pitch, per-cylinder header delays and
  * random jitter. The pulse trains then run through an exhaust waveguide
  * (comb), oversampled tanh distortion and rpm-driven EQ. Separate stems are
@@ -16,6 +16,72 @@
 'use strict';
 
 const TAU = Math.PI * 2;
+// Engine orders measured during acceleration, idle and lift (docs/calibration.md).
+// Columns are multiples of crank frequency. Rows are relative amplitudes,
+// interpolated by RPM. Phase offsets are synthetic, shared between rows.
+const TONE_PROFILES = {
+  coyote: {
+    layout: 'V8cross', rpm: [4100, 4800, 5500, 6300],
+    idle: [[2.5, 3, 3.5, 4, 6.5, 7, 7.5, 8, 10.5, 11, 12, 17],
+           [9, 12, 21, 86, 11, 14, 14, 25, 12, 10, 9, 7]],
+    coast: [[1, 1.5, 2.5, 3, 3.5, 5, 7, 7.5, 8, 10, 12],
+            [15, 54, 46, 26, 18, 12, 19, 34, 20, 12, 11]],
+    idleGain: 0.30, coastGain: 0.52, idleLP: 320, coastLP: 1550, detail: 0.13,
+    idleFlow: [280, 0.19], coastFlow: [1040, 0.41],
+    idleMode: [255, 3.2, 0.24],
+    orders: [1.5, 2.5, 3, 3.5, 5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 10, 12],
+    levels: [[21,72,17,25,6,7,8,19,26,15,9,12,10,7], [29,66,15,12,13,10,18,14,20,15,15,19,11,6],
+             [36,58,6,8,12,14,21,14,16,23,21,21,18,7], [36,51,9,11,16,17,20,17,17,30,26,15,10,5]],
+  },
+  f136: {
+    layout: 'V8flat', rpm: [1800, 2800, 4100, 5600],
+    idle: [[4, 8, 12, 16, 20, 24, 28, 32, 36, 40],
+           [12, 24, 60, 16, 21, 25, 10, 11, 8, 6]],
+    coast: [[2, 3, 4, 5, 6, 8, 10, 12], [39, 11, 44, 13, 31, 18, 13, 12]],
+    idleGain: 0.145, coastGain: 0.34, idleLP: 4800, coastLP: 4600, detail: 1.4,
+    idleFlow: [2600, 0.155], coastFlow: [1830, 0.30],
+    idleMode: [980, 4, 0.22],
+    flap: true,
+    orders: [4, 6, 8, 10, 12],
+    levels: [[24,23,81,16,23], [63,11,64,12,17], [59,8,68,8,14], [43,27,66,6,20]],
+  },
+  ej257: {
+    layout: 'B4', rpm: [2900, 3400, 4100, 4900],
+    idle: [[2, 4, 6, 8, 9, 10, 11, 12, 13, 14],
+           [6, 9, 39, 15, 11, 58, 18, 55, 19, 6]],
+    coast: [[1, 1.5, 2, 2.5, 3, 4, 6, 8], [5, 9, 88, 10, 17, 23, 6, 4]],
+    idleGain: 0.19, coastGain: 0.50, idleLP: 380, coastLP: 1200, detail: 0.28,
+    idleMode: [153, 9, 2.8],
+    idleFlow: [1610, 0.085], coastFlow: [1420, 0.26],
+    orders: [2, 2.5, 3, 4, 6, 8, 10, 12, 18, 20],
+    levels: [[75,16,11,51,18,12,14,8,4,4], [94,7,12,17,12,7,8,6,4,4],
+             [85,11,6,20,23,16,16,8,7,8], [95,4,3,13,8,8,6,6,9,10]],
+  },
+};
+
+function cycleTable(orders, levels) {
+  const table = new Float32Array(1025);
+  for (let j = 0; j < levels.length; j++) {
+    const order = orders[j];
+    for (let i = 0; i < 1024; i++) {
+      table[i] += levels[j] * 0.01 * Math.sin(TAU * order * i / 512 + order * order * 0.73);
+    }
+  }
+  table[1024] = table[0];
+  return table;
+}
+
+// Build once at module load, outside the audio callback.
+for (const profile of Object.values(TONE_PROFILES)) {
+  profile.tables = profile.levels.map(row => cycleTable(profile.orders, row));
+  profile.idleTable = cycleTable(...profile.idle);
+  profile.coastTable = cycleTable(...profile.coast);
+}
+
+function sampleCycle(table, phase) {
+  const i = phase | 0;
+  return table[i] + (phase - i) * (table[i + 1] - table[i]);
+}
 const OUT = 0.55; // output headroom
 const STEMS = ['engine', 'exhaust', 'intake', 'turbo', 'supercharger', 'transmission', 'pops', 'chassis'];
 
@@ -125,10 +191,20 @@ class EngineDSP {
     this.sr = sr; this.invSr = 1 / sr;
     this.P = {};
     this.rng = new Rng(opts.seed || 1234567);
+    // Per-voice noise consumption varies with header delay and overlap.
+    // Keep that randomness out of ignition timing and the other stems.
+    this.pipeRng = new Rng((opts.seed || 1234567) ^ 0x5ca1ab1e);
     this.voices = Array.from({ length: 64 }, () => new Voice());
     this.bursts = Array.from({ length: 24 }, () => new Burst());
     this.rpmS = opts.rpm || 800; this.thrS = opts.throttle || 0; this.prevThrT = this.thrS;
+    this.slowLoad = this.thrS;
     this.ph = 0; this.nextEv = 0;
+    this.blockHit = 0; this.rock = 0; this.draw = 0; this.drawLP = 0;
+    this.orderMotion = 0;
+    this.orderLevel = 0;
+    this.orderEnvelope = 0;
+    this.burnDrift = 0; this.crankRipple = 0; this.release = 0; this.flap = 0;
+    this.pulseShape = 0; this.shapeTarget = 0; this.pressureDrift = 0;
     this.frame = 0;
     this.timeline = (opts.timeline || []).slice().sort((a, b) => a.time - b.time); this.tl = 0;
     this.gear = opts.gear == null ? 0 : opts.gear;
@@ -142,11 +218,15 @@ class EngineDSP {
     this.status = { rpm: 0, boost: 0, t: 0, lim: false };
     const combLen = Math.ceil(sr * 0.06) + 4;
     this.combA = new Comb(combLen); this.combB = new Comb(combLen); this.combP = new Comb(combLen);
+    this.runnerA = new Comb(combLen); this.runnerB = new Comb(combLen);
     this.combA2 = new Comb(combLen * 2); this.combB2 = new Comb(combLen * 2); this.exW = 0; this.exWT = 0; this.exWTarget = 0;
     this.popChain = 0;
     this.shA = new Shaper(); this.shB = new Shaper();
     const bq = () => new Biquad();
     this.f = {
+      blockDC: bq(), mounts: bq(), preA: bq(), preB: bq(),
+      closedA: bq(), closedB: bq(), breath: bq(), breathLP: bq(), grain: bq(), idleMode: bq(), idleLP: bq(),
+      portA: bq(), portB: bq(), flowA: bq(), flowB: bq(), airbox: bq(), blockMode: bq(),
       clkA: bq(), clkB: bq(), engLP: bq(), engLP2: bq(), mech: bq(), knock: bq(),
       nzA: bq(), nzB: bq(), pkA: bq(), pkB: bq(), loA: bq(), loB: bq(), mufA: bq(), mufB: bq(), mufA2: bq(), mufB2: bq(),
       resA: bq(), resB: bq(), hsA: bq(), hsB: bq(), expA: bq(), expB: bq(), dcA: bq(), dcB: bq(),
@@ -168,7 +248,8 @@ class EngineDSP {
     const rotary = this.bool('engine.rotary');
     const strokes = this.num('engine.strokes', 4) === 2 ? 2 : 4;
     let cyl = Math.max(1, Math.round(this.num('engine.cylinders', 8)));
-    let order = parseNums(P['engine.firingOrder']).map((x) => Math.round(x)).filter((x) => x >= 1);
+    // A dash separates cylinder IDs. Other lists can contain signed values.
+    let order = parseNums(String(P['engine.firingOrder'] || '').replace(/-/g, ' ')).map(Math.round).filter(x => x >= 1);
     if (!order.length) order = Array.from({ length: cyl }, (_, i) => i + 1);
     const n = order.length;
     cyl = Math.max(cyl, ...order);
@@ -177,7 +258,19 @@ class EngineDSP {
     if (ints.length !== n) ints = new Array(n).fill(cycleDeg / n);
     const sum = ints.reduce((a, b) => a + b, 0);
     ints = ints.map((x) => x * cycleDeg / sum);
+    const orderKey = order.join() + ':' + ints.join() + ':' + cycleDeg;
+    const changed = this.orderKey !== orderKey;
+    this.orderKey = orderKey;
     this.n = n; this.revsPerCycle = cycleDeg / 360;
+    const profile = TONE_PROFILES[P['exhaust.profile']];
+    this.profile = profile && profile.layout === P['engine.layout'] && cycleDeg === 720 &&
+      n === (profile.layout === 'B4' ? 4 : 8) ? profile : null;
+    if (this.profile) {
+      this.tables = this.profile.tables;
+      const [hz, q] = this.profile.idleMode;
+      this.f.idleMode.set('bp', hz, q, 0, sr);
+      this.f.idleLP.set('lp', hz * 1.45, 0.707, 0, sr);
+    }
     this.evPhase = new Float64Array(n + 1); this.evCyl = new Int32Array(n); this.evBank = new Int32Array(n);
     const bankA = new Set(parseNums(P['engine.bankA']).map(Math.round));
     let acc = 0;
@@ -202,7 +295,15 @@ class EngineDSP {
       this.clev[c] = (cl.length >= c ? clamp(cl[c - 1], 0, 3) : 1) * (1 + variance * rl);
       this.cpit[c] = cylPitch * r2.bi();
     }
-    if (this.nextEv >= n) { this.nextEv = 0; }
+    if (changed) {
+      // Independent crank clock for the intake stroke. It keeps pumping
+      // through ignition cuts and never inherits exhaust header delays.
+      this.ph = 0; this.nextEv = 0;
+      this.intPhase = 1 - (cycleDeg === 720 ? 405 : 235) / cycleDeg;
+      this.intEv = 0;
+      while (this.intEv < n && this.evPhase[this.intEv] < this.intPhase) this.intEv++;
+      if (this.intEv === n) { this.intPhase--; this.intEv = 0; }
+    }
     // exhaust waveguide
     const c = 480; // m/s hot exhaust gas
     const len = clamp(this.num('exhaust.length', 2), 0.2, 6);
@@ -219,6 +320,22 @@ class EngineDSP {
     const F = this.num('dist.oversample', 4) | 0;
     this.shA.setup(F >= 4 ? 4 : F >= 2 ? 2 : 1, sr); this.shB.setup(this.shA.F, sr);
     const f = this.f;
+    // Primary runners and intake cavity have their own dimensions. Their modes
+    // stay roughly stationary while successive engine orders sweep through them.
+    const size = clamp(Math.sqrt(55 / this.num('engine.basePitch', 55)), 0.62, 1.55);
+    this.runnerDelay = sr * 2 * 0.68 * size / c;
+    this.runnerLP = 1 - Math.exp(-TAU * 2200 / sr);
+    f.portA.set('bp', 490 / size, 1.9, 0, sr);
+    f.portB.set('bp', 515 / size, 1.9, 0, sr);
+    f.grain.set('bp', 415 / size, 0.82, 0, sr);
+    f.flowA.set('bp', 365 / size, 0.85, 0, sr);
+    f.flowB.set('bp', 392 / size, 0.85, 0, sr);
+    f.blockMode.set('bp', 780 / size, 2.8, 0, sr);
+    f.mounts.set('bp', 145 / size, 1.15, 0, sr);
+    f.airbox.set('bp', this.num('intake.tone', 900) * 0.32, 2.2, 0, sr);
+    // Shortened pulses at high rpm can carry a large positive bias into saturation.
+    f.preA.set('hp', 25, 0.65, 0, sr); f.preB.set('hp', 25, 0.65, 0, sr);
+    f.blockDC.set('hp', 22, 0.707, 0, sr);
     const ct = this.num('engine.clickTone', 2500);
     f.clkA.set('hp', ct, 0.7, 0, sr); f.clkB.set('hp', ct, 0.7, 0, sr);
     f.engLP.set('lp', 1100, 0.7, 0, sr); f.engLP2.set('lp', 2400, 0.6, 0, sr);
@@ -312,8 +429,8 @@ class EngineDSP {
     const cyl = this.evCyl[ev], bank = this.evBank[ev];
     const interval = this.revsPerCycle * 60 / (Math.max(rpm, 60) * this.n); // seconds between firings (avg)
     const jt = this.cfg.jitterT * interval * sr;
-    // header delays are physical (ms) but never push a pulse past the next firing (keeps order at high rpm)
-    let delay = r.next() * 2 * jt + Math.min(this.hdel[cyl], 0.6 * interval * sr) + (bank ? this.cfg.bankDelay : 0);
+    // Unequal paths can swap arrival order at the collector at high speed.
+    const delay = r.next() * 2 * jt + this.hdel[cyl] + (bank ? this.cfg.bankDelay : 0);
     v.active = true;
     v.t = overshoot - delay;
     v.bank = bank;
@@ -326,8 +443,10 @@ class EngineDSP {
     // strongest at idle / light load; load changes the pulse shape (harder & longer on throttle, softer & airier off it)
     const cv = this.cfg.cycleVar, ld = this.cfg.load, lf = this.cfg.loadShape * (2 * ld - 1);
     this.cq = 0.55 * this.cq + 0.45 * r.bi();
-    const kv = cv * (0.45 + 0.55 * (1 - ld)) * (0.5 + 0.5 * (1 - t));
+    this.burnDrift += 0.12 * (this.cq - this.burnDrift);
+    const kv = cv * (1 - 0.23 * ld) * (1 - 0.18 * t);
     const q = this.cq * kv, u1 = r.bi() * kv, u2 = r.bi() * kv, u3 = r.bi() * kv;
+    this.shapeTarget = u2;
     v.f0 *= Math.pow(2, 0.6 * u1 / 12);
     v.fd *= Math.max(0.15, (1 + 0.7 * u2 + 0.3 * q) * (1 + 0.25 * lf));
     const decay = Math.min(this.cfg.decay * Math.max(0.3, (1 + 0.5 * u3 + 0.25 * q) * (1 + 0.3 * lf)), interval * this.cfg.overlap * 0.6);
@@ -335,9 +454,19 @@ class EngineDSP {
     v.env = 1;
     v.len = Math.max(16, Math.min(this.cfg.decay * 6, interval * this.cfg.overlap) * sr);
     v.fade = Math.max(8, v.len * 0.35);
-    v.att = Math.max(1, 0.00025 * sr);
+    // Blowdown front and rarefaction tail, scaled to the cylinder and firing interval.
+    const width = Math.min(0.042 / this.cfg.basePitch, interval * 0.34) * (1 - 0.25 * lf + 0.45 * u2);
+    v.invWidth = 1 / Math.max(2, width * sr);
+    v.pressure = this.cfg.pressure * (0.8 + 0.55 * ld + this.cfg.tipIn) * (1 + 0.45 * u3);
+    v.pressureMul = Math.exp(-v.invWidth);
+    v.att = Math.max(1, Math.min(0.00021 * sr * (1 - 0.55 * lf), 0.36 / v.invWidth));
     v.ph = 0;
     v.amp = (1 + this.cfg.jitterA * r.bi()) * this.clev[cyl] * Math.max(0.2, 1 + 0.45 * q);
+    // The block transmits impacts unequally from near and far cylinders.
+    this.blockHit += v.amp * (1 + 0.65 * u2) * (bank ? 0.46 : 1);
+    // Bank torque rocks the engine in opposite directions. A cross-plane
+    // crank excites lower orders here even when the total firing rate is even.
+    if (this.dual) this.rock += bank ? -v.amp : v.amp;
     v.clk = this.cfg.click * (0.8 + 0.4 * r.next()) * Math.max(0, 1 + 1.2 * u1 * 0.8 + 0.6 * lf);
     v.cm = Math.exp(-1 / (0.0018 * sr));
     v.body = this.cfg.body * (0.7 + 0.6 * r.next()) * Math.max(0.1, (1 + q) * (1 - 0.3 * lf));
@@ -353,6 +482,7 @@ class EngineDSP {
     }
     if (this.cfg.alsP > 0 && r.next() < this.cfg.alsP) { if (r.next() < 0.55) this.bang((Math.max(0, -v.t) + interval * sr * 0.3) / sr, 0.45); else this.crackle(Math.max(0, -v.t) / sr, 1); }
     this.mechEnv = 1;
+    this.orderLevel = v.amp;
     this.knockImp = 1;
   }
 
@@ -369,10 +499,14 @@ class EngineDSP {
     const rng = red - idle;
     const tb = clamp((this.rpmS - idle) / rng, 0, 1);
     const thr0 = this.thrS;
+    // A rapid throttle opening briefly emphasizes the attack before load settles.
+    this.slowLoad += (thr0 - this.slowLoad) * (1 - Math.exp(-N / (sr * 0.14)));
+    const tipIn = Math.max(0, thr0 - this.slowLoad) * this.num('engine.punch', 0.65);
     // ---- per-block configuration ----
     const vtecRpm = this.num('engine.vtecRPM', 0);
     const vt = vtecRpm > 0 ? smoothstep(vtecRpm - 120, vtecRpm + 120, this.rpmS) : 0;
     this.cfg = {
+      pressure: clamp(this.num('engine.pressure', 0.8), 0, 1.5), tipIn,
       jitterT: this.num('engine.jitterTime', 1.5) / 100, jitterP: this.num('engine.jitterPitch', 1.5) / 100 * 17.3, jitterA: this.num('engine.jitterAmp', 2) / 100 * (1 + this.num('engine.idleRough', 0) * (1 - tb) * (1 - tb)), sweepAdapt: clamp(this.num('engine.sweepAdapt', 0), 0, 1),
       bankDelay: this.num('exhaust.bankDelay', 0) * 0.001 * sr, bankInterval: this.num('engine.bankInterval', 0),
       pitchRise: this.num('engine.pitchRise', 7), basePitch: this.num('engine.basePitch', 50), sweepStart: Math.max(1, this.num('engine.sweepStart', 2.5)),
@@ -383,20 +517,64 @@ class EngineDSP {
     };
     const harm = this.num('engine.harmonics', 0.2) + vt * 0.25;
     const load = thr0;
+    const profile = this.profile;
+    const strength = profile ? clamp(this.num('exhaust.orderMix', 0), 0, 1) : 0;
+    const closed = strength * (1 - smoothstep(0.02, 0.7, load));
+    // Let the idle governor settle after a fast blip before bringing back
+    // high idle orders. Otherwise they sweep down like a second engine.
+    const rising = profile && profile.flap ? 1.10 : 1.36;
+    const coastTarget = smoothstep(idle * rising, idle * 1.9, this.rpmS);
+    if (this.coast == null) this.coast = coastTarget;
+    const settling = this.coast > coastTarget ? 0.095 : 0.018;
+    this.coast += (coastTarget - this.coast) * (1 - Math.exp(-N / (sr * settling)));
+    const coast = this.coast;
+    const idling = closed * (1 - coast);
+    const overrun = closed * coast;
+    // The valved 458 reference keeps a loud open-pipe tail briefly after
+    // the pedal closes. A slow roll-off should not trigger a full blip.
+    const flapTarget = profile && profile.flap ? load * smoothstep(0.35, 0.68, tb) : 0;
+    this.flap += (flapTarget - this.flap) * (1 - Math.exp(-N / (sr * (flapTarget > this.flap ? 0.08 : 0.68))));
+    const flapTail = profile && profile.flap ? overrun * this.flap * smoothstep(0.1, 0.45, tb) : 0;
+    const detail = profile ? 1 + (profile.detail - 1) * idling - 0.55 * overrun : 1;
+    const rough = strength * this.cfg.cycleVar;
+    const grainGain = rough * this.num('engine.body', 0.35) * (0.25 + 0.50 * load);
+    let orderMix = 0, blend = 0, lower, upper, breathGain = 0;
+    if (profile) {
+      const knots = profile.rpm;
+      let j = 0;
+      while (j < knots.length - 2 && this.rpmS > knots[j + 1]) j++;
+      blend = smoothstep(knots[j], knots[j + 1], this.rpmS);
+      lower = this.tables[j]; upper = this.tables[j + 1];
+      orderMix = strength *
+        smoothstep(idle, knots[0], this.rpmS) * (0.32 + 0.68 * load);
+      const cutoff = profile.idleLP + (profile.coastLP - profile.idleLP) * coast;
+      f.closedA.set('lp', cutoff, 0.7, 0, sr);
+      f.closedB.set('lp', cutoff, 0.7, 0, sr);
+      const center = profile.idleFlow[0] + coast * (profile.coastFlow[0] - profile.idleFlow[0]);
+      f.breath.set('bp', center, 1.1, 0, sr);
+      f.breathLP.set('lp', center * 1.55, 0.62, 0, sr);
+      breathGain = profile.idleFlow[1] + coast * (profile.coastFlow[1] - profile.idleFlow[1]);
+    }
+    const motionK = 1 - Math.exp(-1 / (0.008 * sr));
+    const driftK = 1 - Math.exp(-1 / (0.046 * sr));
+    const levelK = 1 - Math.exp(-1 / (0.012 * sr));
+    const levelDecay = Math.exp(-Math.max(1, this.rpmS * this.n / (60 * this.revsPerCycle)) / (sr * 12));
     const decelF = (1 - load) * smoothstep(0.04, 0.25, tb);
-    const decelG = dbToGain(this.num('exhaust.decelGain', -8) * decelF);
+    const decelG = dbToGain(this.num('exhaust.decelGain', -8) * decelF * 0.65);
     // EQ: t drives a peaking band 800 Hz → 2.5 kHz, +0 → +6 dB (curves)
     const ce = this.c('eq', tb);
     const eqF = this.num('eq.freqLo', 800) + (this.num('eq.freqHi', 2500) - this.num('eq.freqLo', 800)) * ce;
     const eqG = this.num('eq.gainLo', 0) + (this.num('eq.gainHi', 6) - this.num('eq.gainLo', 0)) * ce + vt * 3;
     const eqQ = this.num('eq.q', 0.9);
     f.pkA.set('peak', eqF, eqQ, eqG, sr); f.pkB.set('peak', eqF * 1.04, eqQ, eqG, sr);
-    const lowG = this.num('eq.loadLow', 4) * load - 2 * decelF;
+    const lowG = this.num('eq.loadLow', 4) * load - 3.5 - 1.5 * decelF;
     f.loA.set('lowshelf', 160, 0.707, lowG, sr); f.loB.set('lowshelf', 160, 0.707, lowG, sr);
     const drive = Math.max(0.05, this.num('dist.drive', 2) + this.num('dist.rpmDrive', 2) * this.c('drive', tb) + this.num('dist.loadDrive', 2) * load - decelF);
     const asym = this.num('dist.asym', 0.1);
     const makeup = 1 / (0.6 + 0.4 * Math.sqrt(drive));
-    const noiseAmt = this.num('exhaust.noise', 0.2) * (0.25 + 0.75 * this.c('noise', tb)) * (0.6 + 0.4 * load + 0.2 * decelF);
+    const pipeDrive = 0.46 * drive;
+    const flow = this.num('engine.body', 0.35) * (0.4 + 0.88 * load + 0.32 * tb);
+    const noiseAmt = this.num('exhaust.noise', 0.2) * (0.2 + 0.42 * this.c('noise', tb)) * (0.6 + 0.4 * load + 0.2 * decelF);
     const scream = this.num('exhaust.scream', 0.3) * smoothstep(this.num('exhaust.screamStart', 0.8), 1, tb) * (0.35 + 0.65 * load);
     const cross = clamp(this.num('exhaust.crossover', 0.1), 0, 1) * 0.5;
     const width = this.dual ? clamp(this.num('exhaust.width', 0.5), 0, 1) : 0;
@@ -405,7 +583,7 @@ class EngineDSP {
     const expAmt = this.num('exhaust.expansion', 0) * smoothstep(0, 1, 1 - Math.abs(tb - this.num('exhaust.expansionPeak', 0.75)) * 2.2);
     if (scream > 0.0005) f.scrBP.set('bp', clamp(this.rpmS / 60 / this.revsPerCycle * this.n * 3, 500, 5000), 1.1, 0, sr);
     if (expAmt > 0) { const ff = this.rpmS / 60 / this.revsPerCycle * this.n; f.expA.set('bp', ff, 5, 0, sr); f.expB.set('bp', ff * 1.02, 5, 0, sr); }
-    const exLoud = this.mufGain * (0.45 + 0.3 * load + 0.45 * tb), engLoud = 0.5 + 0.3 * load + 0.4 * tb;
+    const exLoud = this.mufGain * (0.62 + 0.31 * load + 0.34 * tb), engLoud = 0.5 + 0.3 * load + 0.4 * tb;
     const mech = this.num('engine.mechanical', 0.1), knock = this.num('engine.knock', 0);
     // intake
     const intLevel = this.num('intake.level', 0.5) * (0.15 + 0.85 * load) * (0.35 + 0.65 * tb) * (1 + 1.4 * vt);
@@ -453,7 +631,11 @@ class EngineDSP {
     const prevThrBlock = this.prevThrT;
     // throttle lift → backfire / blow-off
     if (thr0 > 0.55) this.liftArm = sr * 0.5; else this.liftArm -= N;
-    if (this.prevThrT >= 0.2 && thrT < 0.2) this.sinceLift = 0;
+    if (this.prevThrT >= 0.2 && thrT < 0.2) {
+      this.sinceLift = 0;
+      this.release = coast * (this.liftArm > 0 ? 1 : load);
+    }
+    this.release *= Math.exp(-dtB / (thrT > 0.2 ? 0.035 : 0.23));
     if (this.prevThrT >= 0.2 && thrT < 0.2 && this.liftArm > 0) {
       if (tb > 0.25 && r.next() < this.num('pops.backfire', 0.4)) this.backfireSeries(0.6 + 0.6 * tb);
       if (turboOn && this.boost > 0.15) { this.startBov(this.boost); this.boost *= 0.35; }
@@ -496,11 +678,16 @@ class EngineDSP {
     this.exW += (this.exWTarget - this.exW) * (1 - Math.exp(-N / sr / 0.12));
     const tempK = (1 + 0.004 * this.exW) / (0.9 + 0.1 * load + 0.12 * tb);
     const dAe = this.dA * tempK, dBe = this.dB * tempK;
+    const runner = this.runnerDelay * tempK;
     const fb2 = this.fb * 0.8;
     const rpmTarget = Math.min(rpmT, limRpm);
     const kR = 1 - Math.exp(-1 / (0.025 * sr)), kT = 1 - Math.exp(-1 / (0.035 * sr)), kTrem = 1 - Math.exp(-1 / (0.0015 * sr));
     const bovMul = Math.exp(-1 / (sr * (0.25 + 0.3 * this.bovAmp))), bovAttK = 1 / (0.006 * sr);
     const mechMul = Math.exp(-1 / (0.003 * sr));
+    const hitMul = Math.exp(-1 / (0.00072 * sr));
+    const rockMul = Math.exp(-1 / (0.0026 * sr));
+    const drawMul = Math.exp(-Math.max(240, ffire * 2.4) / sr);
+    const drawK = 1 - Math.exp(-TAU * 1150 / sr);
     const clunkMul = Math.exp(-1 / (0.04 * sr));
     const bovLevel = this.num('turbo.bovLevel', 0.8);
     const voices = this.voices, bursts = this.bursts;
@@ -511,7 +698,10 @@ class EngineDSP {
     for (let i = 0; i < N; i++) {
       this.rpmS += (rpmTarget - this.rpmS) * kR;
       this.thrS += (thrT - this.thrS) * kT;
-      rpmE = this.rpmS + wobOff;
+      // Torque varies from firing to firing. Inertia smooths the speed change
+      // and the effect becomes smaller as the flywheel speeds up.
+      this.crankRipple += (this.cq - this.crankRipple) * motionK;
+      rpmE = this.rpmS + wobOff + rough * (6 + 45 * idling) * this.crankRipple;
       let cut = false;
       if (limActive) {
         this.limPh += limRate * invSr; if (this.limPh >= 1) this.limPh -= 1;
@@ -524,6 +714,13 @@ class EngineDSP {
       t = clamp((rpmE - idle) / rng, 0, 1);
       // ---- continuous cycle phase → firing events ----
       const dp = Math.max(rpmE, 30) / 60 / rpc * invSr;
+      this.intPhase += dp;
+      while (this.intPhase >= evPhase[this.intEv]) {
+        this.draw += this.clev[this.evCyl[this.intEv]];
+        if (++this.intEv === n) { this.intEv = 0; this.intPhase--; }
+      }
+      this.drawLP += (this.draw - this.drawLP) * drawK;
+      this.draw *= drawMul;
       this.ph += dp;
       let guard = n + 1;
       while (this.ph >= evPhase[this.nextEv] && guard-- > 0) {
@@ -533,7 +730,7 @@ class EngineDSP {
         if (this.nextEv >= n) { this.nextEv = 0; this.ph -= 1; }
       }
       // ---- pulse voices ----
-      let pa = 0, pb = 0, ca = 0, cb = 0, ea = 0, eb = 0, ba = 0, bb = 0;
+      let pa = 0, pb = 0, ca = 0, cb = 0, ea = 0, eb = 0, ba = 0, bb = 0, frontA = 0, frontB = 0;
       for (let k = 0; k < voices.length; k++) {
         const v = voices[k];
         if (!v.active) continue;
@@ -548,48 +745,107 @@ class EngineDSP {
         let s = Math.sin(v.ph);
         if (harm > 0) { const cc = Math.cos(v.ph); s += harm * (s * cc + 0.3 * (3 * s - 4 * s * s * s)); }
         const e = v.env * a * fo * v.amp;
-        const cl = v.clk * fo * r.bi(); v.clk *= v.cm;
-        const bn = r.bi() * e * v.body;
+        const front = (1 - tt * v.invWidth) * v.pressure * a * fo * v.amp;
+        v.pressure *= v.pressureMul;
+        if (v.bank) frontB += front; else frontA += front;
+        const cl = v.clk * fo * a * v.amp * this.pipeRng.bi(); v.clk *= v.cm;
+        const bn = this.pipeRng.bi() * e * v.body;
         if (v.bank) { pb += s * e; cb += cl; eb += e; bb += bn; } else { pa += s * e; ca += cl; ea += e; ba += bn; }
         v.env *= v.dm; v.t += 1;
       }
-      const xA = pa + f.clkA.run(ca) + f.bodyA.run(ba) * 2.2, xB = pb + f.clkB.run(cb) + f.bodyB.run(bb) * 2.2;
-      const envSum = ea + eb;
+      // Only a muted click travels down the pipe.
+      const clickA = f.clkA.run(ca), clickB = f.clkB.run(cb);
+      const xA = pa + f.bodyA.run(ba) * 2.2, xB = pb + f.bodyB.run(bb) * 2.2;
+      const pulseA = this.runnerA.run(frontA, runner, -0.36, this.runnerLP);
+      const pulseB = this.dual ? this.runnerB.run(frontB, runner * 1.045, -0.36, this.runnerLP) : 0;
+      const pipeA = xA * 0.41 + pulseA * 0.85 + f.portA.run(pulseA) * 0.37 + clickA * 0.08;
+      const pipeB = xB * 0.41 + pulseB * 0.85 + f.portB.run(pulseB) * 0.37 + clickB * 0.08;
       // ---- ENGINE (block / mechanical) ----
-      let eng = f.engLP2.run(f.engLP.run(xA + xB) * 1.4);
-      eng = Math.tanh(eng * 1.3) * 0.32 * engLoud;
+      const impact = this.blockHit;
+      this.blockHit *= hitMul;
+      let eng = f.engLP2.run(f.engLP.run(impact + f.blockMode.run(impact) * 0.6));
+      eng = f.blockDC.run(Math.tanh(eng * 1.3)) * 0.22 * engLoud;
+      eng += f.mounts.run(this.rock) * (0.11 + 0.24 * load) * engLoud;
+      this.rock *= rockMul;
       this.mechEnv *= mechMul;
-      eng += f.mech.run(r.bi() * this.mechEnv) * mech * 1.5;
+      eng += f.mech.run(r.bi() * this.mechEnv) * mech * 0.68;
       if (knock > 0) eng += f.knock.run(this.knockImp * (0.5 + 0.5 * r.next())) * knock * 3;
       this.knockImp = 0;
       eng *= this.trem * (0.7 + 0.3 * (1 - decelF));
-      eng *= OUT; oE[0][i] = eng; oE[1][i] = eng;
+      eng *= OUT * detail; oE[0][i] = eng; oE[1][i] = eng;
       // ---- EXHAUST ----
       // scream: tonal firing harmonics (enter before the shaper so they get rasp)
       let scr = 0;
-      if (scream > 0.0005) scr = f.scrBP.run(xA + xB) * scream * 1.6;
-      const nA = f.nzA.run(r.bi()) * noiseAmt * (0.25 + Math.min(1.5, ea));
-      const inA = xA + nA; // direct path + two pipe sections of different length (diffuse, less 'robotic' resonance)
+      if (scream > 0.0005) scr = f.scrBP.run(pipeA + pipeB) * scream * 0.45;
+      const noiseA = r.bi();
+      const nA = (f.nzA.run(noiseA) * noiseAmt * 0.6 + f.flowA.run(noiseA) * flow) * (0.22 + Math.min(1.5, ea));
+      const inA = pipeA + nA; // direct path + two pipe sections of different length
       let yA = (inA * 0.55 + (this.combA.run(inA, dAe, this.fb, this.lpc) + this.combA2.run(inA, dAe * 1.37, fb2, this.lpc)) * 0.5) * this.combNorm * this.exNorm;
       let yB = 0;
       if (this.dual) {
-        const nB = f.nzB.run(r.bi()) * noiseAmt * (0.25 + Math.min(1.5, eb));
-        const inB = xB + nB;
+        const noiseB = r.bi();
+        const nB = (f.nzB.run(noiseB) * noiseAmt * 0.6 + f.flowB.run(noiseB) * flow) * (0.22 + Math.min(1.5, eb));
+        const inB = pipeB + nB;
         yB = (inB * 0.55 + (this.combB.run(inB, dBe, this.fb, this.lpc) + this.combB2.run(inB, dBe * 1.41, fb2, this.lpc)) * 0.5) * this.combNorm * this.exNorm;
-      } else { yA += xB; }
+      } else { yA += pipeB; }
       const mA = yA * (1 - cross) + yB * cross + scr, mB = yB * (1 - cross) + yA * cross + scr;
-      let sA = this.shA.run(mA * 0.8, drive, asym) * makeup;
+      let sA = this.shA.run(f.preA.run(mA), pipeDrive, asym) * makeup;
       sA = f.hsA.run(f.resA.run(f.mufA2.run(f.mufA.run(f.loA.run(f.pkA.run(sA))))));
       if (expAmt > 0) sA += f.expA.run(xA) * expAmt * 2;
       sA = f.dcA.run(sA) * exLoud * this.trem * decelG;
       let L, R;
       if (this.dual) {
-        let sB = this.shB.run(mB * 0.8, drive, asym) * makeup;
+        let sB = this.shB.run(f.preB.run(mB), pipeDrive, asym) * makeup;
         sB = f.hsB.run(f.resB.run(f.mufB2.run(f.mufB.run(f.loB.run(f.pkB.run(sB))))));
         if (expAmt > 0) sB += f.expB.run(xB) * expAmt * 2;
         sB = f.dcB.run(sB) * exLoud * this.trem * decelG;
         L = sA * gAL + sB * gBL; R = sA * gAR + sB * gBR;
       } else { L = R = sA * 0.7071; }
+      if (strength > 0) {
+        this.orderEnvelope += (this.orderLevel - this.orderEnvelope) * levelK;
+        this.orderLevel *= levelDecay;
+        this.orderMotion += (this.cq - this.orderMotion) * motionK;
+        const wobble = this.orderMotion * this.cfg.cycleVar;
+        // Change the relative timing of the front and tail with each burn.
+        // Local phase distortion retains a continuous two-revolution cycle.
+        this.pulseShape += (this.shapeTarget - this.pulseShape) * motionK;
+        this.pressureDrift += (this.burnDrift - this.pressureDrift) * driftK;
+        const skew = this.pulseShape * (0.011 + 0.008 * closed) * Math.sin(TAU * this.ph * n);
+        const phase = ((this.ph + 2 + wobble * (0.032 - 0.023 * idling) + skew) % 1) * 1024;
+        const a = sampleCycle(lower, phase);
+        // Flow separation follows the pressure peaks. Let the moving
+        // spectrum excite a fixed port resonance as well as the crank orders.
+        const cycle = a + blend * (sampleCycle(upper, phase) - a);
+        const grain = f.grain.run(noiseA * (0.38 + Math.abs(cycle))) * grainGain;
+        const tone = (cycle * (0.50 + 0.24 * wobble + rough * this.pressureDrift) + grain) *
+          this.orderEnvelope * exLoud * this.trem * decelG;
+        const driveMix = orderMix * (1 - closed);
+        L += driveMix * (tone - 0.76 * L);
+        R += driveMix * (tone - 0.76 * R);
+        // Keep the filters warm while accelerating. The pipe still rings
+        // briefly after lift, then pumping gives way to uneven idle firing.
+        const lpL = f.closedA.run(L), lpR = f.closedB.run(R);
+        if (closed > 0) {
+          // Slow pressure changes shift the timing of individual cylinders
+          // within the cycle without changing the mean firing frequency.
+          const idleOffset = 18 * rough * this.pressureDrift * Math.sin(TAU * this.ph);
+          const idlePhase = (phase + idleOffset + 1024) % 1024;
+          // A fixed, flow-excited resonance broadens the narrow idle peaks
+          // without locking every component to the same rotating waveform.
+          const mode = f.idleLP.run(f.idleMode.run(noiseA * (0.45 + this.mechEnv + ea + eb)));
+          const idleBody = sampleCycle(profile.idleTable, idlePhase) * profile.idleGain +
+            mode * profile.idleMode[2] * this.cfg.body * 2;
+          const braking = sampleCycle(profile.coastTable, phase) * profile.coastGain;
+          const pressure = 1 + rough * (this.pressureDrift + 0.36 * this.orderMotion);
+          const breath = f.breathLP.run(f.breath.run(noiseA)) * breathGain *
+            (0.38 + Math.min(1.5, ea + eb) + (0.65 + 1.6 * idling) * this.mechEnv);
+          const body = ((idleBody + coast * (braking - idleBody)) * pressure + breath + grain * coast) *
+            this.orderEnvelope * exLoud * this.trem * decelG * (1 + this.release + 2.4 * flapTail);
+          const remaining = 0.28 + 0.32 * this.release;
+          L += closed * (body + remaining * lpL - L);
+          R += closed * (body + remaining * lpR - R);
+        }
+      }
       if (this.hangImp > 0 || vibHang > 0) { // exhaust hanger / heat-shield tick
         const hi = this.hangImp * r.bi(); this.hangImp *= 0.6; if (this.hangImp < 1e-3) this.hangImp = 0;
         const hg = (f.hang.run(hi) + f.hang2.run(hi) * 0.6) * vibHang * 0.9;
@@ -597,22 +853,23 @@ class EngineDSP {
       }
       oX[0][i] = L * OUT; oX[1][i] = R * OUT;
       // ---- INTAKE ----
-      const iN = f.intN.run(r.bi()) * (0.3 + 0.7 * Math.min(1, envSum * 1.5));
-      const iH = f.intH.run(f.intLP.run(xA + xB)) * honk * 3;
-      const intake = (iN * 0.7 + iH) * intLevel * this.trem;
-      oI[0][i] = intake * OUT; oI[1][i] = intake * OUT;
+      const iN = f.intN.run(r.bi()) * (0.28 + this.drawLP);
+      const suction = -f.intLP.run(this.drawLP);
+      const iH = (f.intH.run(suction) + f.airbox.run(suction + iN * 0.7)) * honk * 1.1;
+      const intake = (iN * 0.55 + iH) * intLevel * (1 + tipIn) * this.trem;
+      oI[0][i] = intake * OUT * detail; oI[1][i] = intake * OUT * detail;
       // ---- TURBO ----
       let tur = 0;
       if (turboOn) {
         this.tPh += tFreq * invSr * TAU; if (this.tPh > TAU) this.tPh -= TAU;
         let wh = Math.sin(this.tPh + 0.3 * Math.sin(this.tPh * 0.5));
         if (twin) { this.tPh2 += tFreq * 1.063 * invSr * TAU; if (this.tPh2 > TAU) this.tPh2 -= TAU; wh = wh * 0.6 + Math.sin(this.tPh2) * 0.5; }
-        tur = (wh * 0.22 * this.boost * this.boost + f.whoosh.run(r.bi()) * whooshAmt * this.boost * 0.9) * tLevel;
+        tur = (wh * 0.105 * this.boost * this.boost + f.whoosh.run(r.bi()) * whooshAmt * this.boost * 0.78) * tLevel;
         if (this.bovEnv > 1e-4) {
           this.bovAtt = Math.min(1, this.bovAtt + bovAttK);
           let am = 1;
           if (flutter) { this.flPh += this.flRate * invSr; this.flRate = Math.max(9, this.flRate - 9 * invSr); am = this.flPh % 1 < 0.45 ? 1 : 0.12; }
-          tur += f.bov.run(f.bovHP.run(r.bi())) * this.bovEnv * this.bovAtt * am * bovLevel * this.bovAmp * 1.6;
+          tur += f.bov.run(f.bovHP.run(r.bi())) * this.bovEnv * this.bovAtt * am * bovLevel * this.bovAmp * 0.78;
           this.bovEnv *= bovMul;
         }
       }
@@ -685,7 +942,7 @@ class EngineDSP {
         ch += f.rattle2.run(Math.tanh(rn * 9)) * 0.2 * this.rattleEnv;
         this.rattleEnv *= rattleMul;
       }
-      ch *= OUT;
+      ch *= OUT * detail;
       if (oC) { oC[0][i] = ch; oC[1][i] = ch; }
     }
     this.frame += N;
