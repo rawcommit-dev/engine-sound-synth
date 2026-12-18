@@ -19,6 +19,7 @@ export const DEFAULTS = {
   'engine.basePitch': 45, 'engine.sweepStart': 2.6, 'engine.sweepTime': 30, 'engine.decay': 22, 'engine.overlap': 1.4,
   'engine.click': 0.35, 'engine.clickTone': 2500, 'engine.harmonics': 0.25, 'engine.bankInterval': 0.7, 'engine.pitchRise': 7,
   'engine.jitterTime': 1.5, 'engine.jitterPitch': 1.5, 'engine.jitterAmp': 2.5, 'engine.body': 0.35, 'engine.cylPitch': 0.3, 'engine.misfire': 0, 'engine.cycleVar': 0.45, 'engine.loadShape': 0.5, 'engine.sweepAdapt': 1, 'engine.idleWobble': 12, 'engine.idleRough': 1.5, 'engine.idleMode': 'stock',
+  'engine.micro': 0, 'engine.cutDelay': 0.12, 'engine.pumpPressure': 0.85, 'engine.pumpLevel': 0.95, 'engine.pumpOrder': 1, 'pops.fuelGain': 12,
   'engine.mechanical': 0.12, 'engine.knock': 0, 'engine.knockFreq': 3200,
   // exhaust
   'exhaust.profile': '', 'exhaust.orderMix': 0,

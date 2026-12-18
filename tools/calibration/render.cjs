@@ -147,6 +147,7 @@ function main() {
   if (cmd === 'segments') {
     for (const seg of SEGMENTS) {
       if (!cars.includes(seg.car)) continue;
+      if (arg('names') && !arg('names').split(',').includes(seg.name)) continue;
       const r = segmentRender(seg, { sr, seed, params: extra[seg.car] || {} });
       const file = path.join(outDir, `${seg.car}-${seg.name}.wav`);
       writeWav(file, r.mix, sr);

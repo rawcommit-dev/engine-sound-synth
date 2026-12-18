@@ -282,6 +282,9 @@ class EngineDSP {
     this.clunk = 0; this.clPh = 0;
     this.limPh = 0; this.trem = 1; this.wasCut = false;
     this.liftArm = 0; this.mechEnv = 0; this.knockImp = 0;
+    // Combustion state (1 = firing, ~0 = fuel cut), wall-film fuel, unburnt
+    // fuel in the exhaust and exhaust gas temperature (0..1 ≈ 300..900 °C).
+    this.microEnv = 0; this.microSide = 0; this.comb = 1; this.cutT = 0; this.cutting = false; this.film = 0.3; this.fuelAcc = 0; this.egt = 0.35;
     this.cq = 0; this.popRing = 0; this.injEnv = 0; this.rattleEnv = 0; this.rattleKick = 0; this.hangImp = 0; this.beltEnv = 0; this.prevBlockRpm = this.rpmS;
     this.altPh = 0; this.chPh = 0; this.fpPh = 0; this.fpPh2 = 0; this.beltPh = 0; this.beltFm = 0;
     this.scrPh = 0; this.tPh = 0; this.tPh2 = 0; this.scPh = 0; this.trPh = 0; this.trPh2 = 0;
@@ -295,7 +298,7 @@ class EngineDSP {
     const bq = () => new Biquad();
     this.f = {
       blockDC: bq(), mounts: bq(), preA: bq(), preB: bq(),
-      closedA: bq(), closedB: bq(), breath: bq(), breathLP: bq(), grain: bq(), grainT: bq(), idleMode: bq(), idleLP: bq(),
+      closedA: bq(), closedB: bq(), breath: bq(), breathLP: bq(), grain: bq(), grainT: bq(), micro: bq(), idleMode: bq(), idleLP: bq(),
       portA: bq(), portB: bq(), flowA: bq(), flowB: bq(), airbox: bq(), blockMode: bq(),
       clkA: bq(), clkB: bq(), engLP: bq(), engLP2: bq(), mech: bq(), knock: bq(),
       nzA: bq(), nzB: bq(), pkA: bq(), pkB: bq(), loA: bq(), loB: bq(), mufA: bq(), mufB: bq(), mufA2: bq(), mufB2: bq(),
@@ -519,7 +522,9 @@ class EngineDSP {
     // leaves unburnt charge that strengthens the next one (and vice versa).
     const q = this.cq * kv - 0.35 * (1 - ld) * (1 - ld) * this.resid[cyl], u1 = r.bi() * kv, u2 = r.bi() * kv, u3 = r.bi() * kv;
     this.resid[cyl] = q;
-    const strength = Math.max(0.25, 1 + 0.55 * q + 0.25 * u3);
+    // During cut and recovery single cylinders burn or only pump air.
+    const burned = this.cfg.comb >= 0.999 || this.texRng.next() < this.cfg.comb;
+    const strength = burned ? Math.max(0.25, 1 + 0.55 * q + 0.25 * u3) : 0.3;
     this.slotQ[ev] = strength;
     // Torque scatter changes crank speed through the flywheel inertia;
     // the same impulse matters less at higher speed (Δω/ω ∝ 1/ω²).
@@ -539,28 +544,31 @@ class EngineDSP {
     v.pressureMul = Math.exp(-v.invWidth);
     v.att = Math.max(1, Math.min(0.00021 * sr * (1 - 0.55 * lf), 0.36 / v.invWidth));
     v.ph = 0;
-    v.amp = (1 + this.cfg.jitterA * r.bi()) * this.clev[cyl] * Math.max(0.2, 1 + 0.45 * q);
+    v.amp = (1 + this.cfg.jitterA * r.bi()) * this.clev[cyl] * Math.max(0.2, 1 + 0.45 * q) * (burned ? 1 : this.cfg.pumpLevel);
+    if (!burned) { v.pressure *= this.cfg.pumpPressure; }
     // The block transmits impacts unequally from near and far cylinders.
     this.blockHit += v.amp * (1 + 0.65 * u2) * (bank ? 0.46 : 1);
     // Bank torque rocks the engine in opposite directions. A cross-plane
     // crank excites lower orders here even when the total firing rate is even.
     if (this.dual) this.rock += bank ? -v.amp : v.amp;
-    v.clk = this.cfg.click * (0.8 + 0.4 * r.next()) * Math.max(0, 1 + 1.2 * u1 * 0.8 + 0.6 * lf);
+    v.clk = this.cfg.click * (0.8 + 0.4 * r.next()) * Math.max(0, 1 + 1.2 * u1 * 0.8 + 0.6 * lf) * (burned ? 1 : this.cfg.pumpPressure * 0.5);
     v.cm = Math.exp(-1 / (0.0018 * sr));
     v.body = this.cfg.body * (0.7 + 0.6 * r.next()) * Math.max(0.1, (1 + q) * (1 - 0.3 * lf));
     // chassis excitation per firing: injector tick, panel rattle, exhaust hanger
-    this.injEnv = 1;
+    if (burned) this.injEnv = 1; // injectors are silent during fuel cut
     if (this.cfg.rattleExc > 0 && r.next() < this.cfg.rattleExc) this.rattleKick = this.cfg.rattleExc * (0.6 + 0.4 * r.next());
     if (this.cfg.hangRate > 0 && r.next() < this.cfg.hangRate) this.hangImp = 0.5 + 0.5 * r.next();
     // overrun crackle is locked to the exhaust pulses and comes in clusters ("brap-pap-pap")
     if (this.cfg.popP > 0) {
       const pp = clamp(this.cfg.popP * (1 + 2.5 * this.popChain), 0, 0.85);
-      if (r.next() < pp) { this.crackle((Math.max(0, -v.t) + interval * sr * (0.15 + 0.5 * r.next())) / sr, 0.8 + 0.4 * this.popChain); this.popChain = Math.min(1, this.popChain + 0.45); }
+      if (r.next() < pp) { this.fuelAcc *= 0.88; this.crackle((Math.max(0, -v.t) + interval * sr * (0.15 + 0.5 * r.next())) / sr, 0.8 + 0.4 * this.popChain); this.popChain = Math.min(1, this.popChain + 0.45); }
       else this.popChain *= 0.6;
     }
     if (this.cfg.alsP > 0 && r.next() < this.cfg.alsP) { if (r.next() < 0.55) this.bang((Math.max(0, -v.t) + interval * sr * 0.3) / sr, 0.45); else this.crackle(Math.max(0, -v.t) / sr, 1); }
     this.mechEnv = 1;
-    this.orderLevel = v.amp;
+    // The measured coast table already is the sound of pumping cylinders:
+    // a skipped burn changes the texture, not the calibrated mean level.
+    this.orderLevel = burned ? v.amp : v.amp * this.cfg.pumpOrder;
     this.knockImp = 1;
   }
 
@@ -591,7 +599,10 @@ class EngineDSP {
       sweepTime: Math.max(0.001, this.num('engine.sweepTime', 30) / 1000), decay: Math.max(0.001, this.num('engine.decay', 20) / 1000),
       overlap: clamp(this.num('engine.overlap', 1.4), 0.3, 4), body: this.num('engine.body', 0.35), click: this.num('engine.click', 0.3), vtecSemis: vt * 1.5,
       cycleVar: clamp(this.num('engine.cycleVar', 0), 0, 1.5), loadShape: clamp(this.num('engine.loadShape', 0), 0, 1), load: this.thrS,
-      rattleExc: 0, hangRate: 0, popP: 0, alsP: 0, burnMul: 1, crankKick: 0,
+      rattleExc: 0, hangRate: 0, popP: 0, alsP: 0, burnMul: 1, crankKick: 0, comb: this.comb,
+      // pumping (unfired) cylinder: blowdown pressure and level vs a firing one
+      pumpPressure: clamp(this.num('engine.pumpPressure', 0.85), 0, 1), pumpLevel: clamp(this.num('engine.pumpLevel', 0.95), 0, 1),
+      pumpOrder: 0,
     };
     const harm = this.num('engine.harmonics', 0.2) + vt * 0.25;
     const load = thr0;
@@ -642,7 +653,32 @@ class EngineDSP {
     const driftK = 1 - Math.exp(-1 / (0.046 * sr));
     const levelK = 1 - Math.exp(-1 / (0.012 * sr));
     const levelDecay = Math.exp(-Math.max(1, this.rpmS * this.n / (60 * this.revsPerCycle)) / (sr * 12));
-    const decelF = (1 - load) * smoothstep(0.04, 0.25, tb);
+    // ---- lift-off chain: residual burn → fuel cut with air pumping → recovery ----
+    // The ECU keeps fuelling for a short dashpot delay (late, retarded burns),
+    // then cuts injection cylinder by cylinder; near idle it restores fuel.
+    const dtC = N / sr;
+    const closedPedal = thrT < 0.04;
+    const wantCut = closedPedal && this.rpmS > idle * (this.cutting ? 1.22 : 1.45);
+    this.cutT = wantCut ? this.cutT + dtC : 0;
+    this.cutting = wantCut && this.cutT > this.num('engine.cutDelay', 0.12);
+    const fuelTarget = this.cutting ? 0.04 : 1;
+    this.comb += (fuelTarget - this.comb) * (1 - Math.exp(-dtC / (fuelTarget < this.comb ? 0.06 : 0.18)));
+    const retard = wantCut && !this.cutting ? 1 : 0;
+    // Fuel film on the port walls follows fuelling slowly and evaporates into
+    // the cut cylinders, which pump it unburnt into the hot pipe.
+    if (this.cutting) {
+      const rel = this.film * (1 - Math.exp(-dtC / 0.35));
+      this.film -= rel; this.fuelAcc += rel * 1.6;
+    } else this.film += ((0.15 + 0.85 * load) * this.comb - this.film) * (1 - Math.exp(-dtC / 1.5));
+    this.fuelAcc += retard * dtC * 1.2;
+    this.fuelAcc *= Math.exp(-dtC / 1.4);
+    const egtTarget = 0.25 + (0.42 * load + 0.25 * tb + 0.3 * retard) * this.comb;
+    this.egt += (egtTarget - this.egt) * (1 - Math.exp(-dtC / (egtTarget > this.egt ? 1.2 : 3.5)));
+    const hot = smoothstep(0.22, 0.55, this.egt);
+    this.cfg.comb = this.comb;
+    this.cfg.pumpOrder = clamp(this.num('engine.pumpOrder', 1), 0, 1.5) / Math.max(0.05, this.cfg.pumpLevel);
+    // Deceleration timbre follows the combustion state, not the pedal alone.
+    const decelF = (1 - load) * smoothstep(0.04, 0.25, tb) * (1 - (1 - smoothstep(0, 0.06, load)) * 0.55 * this.comb);
     const decelG = dbToGain(this.num('exhaust.decelGain', -8) * decelF * 0.65);
     // EQ: t drives a peaking band 800 Hz → 2.5 kHz, +0 → +6 dB (curves)
     const ce = this.c('eq', tb);
@@ -708,7 +744,8 @@ class EngineDSP {
     const misfire = this.num('engine.misfire', 0);
     const crackle = this.num('pops.crackle', 0.3);
     this.sinceLift = (this.sinceLift || 0) + N / sr;
-    const crackleRate = crackle * (1.5 + 9 * Math.exp(-this.sinceLift / 0.8)) * decelF * (this.rpmS > idle * 1.3 ? 1 : 0);
+    // Overrun pops need unburnt fuel in the pipe and a hot pipe to light it.
+    const crackleRate = crackle * hot * (1.3 * (1 - this.comb) + this.num('pops.fuelGain', 12) * this.fuelAcc) * (this.rpmS > idle * 1.3 ? 1 : 0);
     const antilagRate = antilag && load < 0.3 && tb > 0.08 ? this.num('pops.antilagRate', 8) : 0;
     { const fr = Math.max(1, this.rpmS / 60 / this.revsPerCycle * this.n); this.cfg.popP = crackleRate / fr; this.cfg.alsP = antilagRate / fr; }
     const prevThrBlock = this.prevThrT;
@@ -790,11 +827,17 @@ class EngineDSP {
     // The port/collector source keeps its fixed duct resonance (set in rebuild).
     f.grainT.set('bp', clamp(0.2 * gasU / diamM, 80, 3000), 0.7, 0, sr);
     const uScale = clamp(Math.pow(gasU / 85, 3), 0.05, 1.4);
+    const microAmt = this.num('engine.micro', 0);
+    const microP = microAmt > 0 ? (0.7 + 1.8 * load * this.comb + 0.8 * (1 - this.comb)) * dtC / N : 0;
+    const microAmp = microAmt * 0.14 * (0.4 + 0.6 * Math.min(1.5, gasU / 80));
+    const microMul = Math.exp(-1 / (0.0006 * sr));
+    f.micro.set('bp', 1800 + 2200 * tex.next(), 0.9, 0, sr);
     // exhaust pipe: gas temperature (load, rpm) changes the speed of sound, turbulence wobbles it a little —
     // so the pipe resonances move like in a real pipe instead of sitting still like a comb filter
     this.exWT -= N / sr; if (this.exWT <= 0) { this.exWTarget = r.bi(); this.exWT = 0.08 + 0.25 * r.next(); }
     this.exW += (this.exWTarget - this.exW) * (1 - Math.exp(-N / sr / 0.12));
-    const tempK = (1 + 0.004 * this.exW) / (0.9 + 0.1 * load + 0.12 * tb);
+    // Speed of sound ∝ √T: hot gas shortens the pipe delays, cold pumped air lengthens them.
+    const tempK = (1 + 0.004 * this.exW) * Math.sqrt(900 / (560 + 600 * this.egt));
     const dAe = this.dA * tempK, dBe = this.dB * tempK;
     const runner = this.runnerDelay * tempK;
     const fb2 = this.fb * 0.8;
@@ -984,6 +1027,13 @@ class EngineDSP {
           L += closed * (body + remaining * lpL - L);
           R += closed * (body + remaining * lpR - R);
         }
+      }
+      // Micro-transients: sparse, quiet cracks of turbulent gas and valve seating,
+      // irregular in time (Poisson), louder with gas speed.
+      if (microP > 0 && tex.next() < microP) { this.microEnv = (0.4 + 0.6 * tex.next()) * microAmp; this.microSide = tex.bi(); }
+      if (this.microEnv > 1e-5) {
+        const m = f.micro.run(tex.bi() * this.microEnv); this.microEnv *= microMul;
+        L += m * (1 + 0.5 * this.microSide); R += m * (1 - 0.5 * this.microSide);
       }
       if (this.hangImp > 0 || vibHang > 0) { // exhaust hanger / heat-shield tick
         const hi = this.hangImp * r.bi(); this.hangImp *= 0.6; if (this.hangImp < 1e-3) this.hangImp = 0;

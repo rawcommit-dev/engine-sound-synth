@@ -26,6 +26,10 @@ const SEGMENTS = [
   { car: 'subaru', name: 'accel', file: 'sub.opus', a: 322.58, dt: 0.4, k: 30, mode: 'accel', hz: [113, 123, 136, 148, 160, 172, 185, 195] },
   { car: 'subaru', name: 'idle', file: 'sub.opus', a: 154, dt: 1, k: 30, mode: 'idle', hz: [27, 27, 27, 27, 27] },
   { car: 'subaru', name: 'lift', file: 'sub.opus', a: 288.28, dt: 0.3, k: 30, mode: 'lift', hz: [117, 117, 117, 117, 116, 116, 114, 113, 113, 111, 111, 110, 110] },
+  // Holdout excerpts (not used for tuning). Traces from tools/calibration/trace.py.
+  { car: 'mustang', name: 'idle-hold', file: 'mus.opus', a: 61, dt: 0.5, k: 15, mode: 'idle', hz: [61, 61, 61, 61, 61, 61, 61] },
+  { car: 'ferrari', name: 'idle-hold', file: 'fi.opus', a: 25, dt: 0.5, k: 15, mode: 'idle', hz: [67.3, 67.2, 67.6, 66.2, 66.1, 66.7, 65.7, 65.2, 65.8] },
+  { car: 'subaru', name: 'lift-hold', file: 'sub.opus', a: 302, dt: 0.5, k: 30, mode: 'lift', hz: [131.4, 128.2, 123.7, 117.8, 111.6, 105.5, 100.3, 95.6, 91.4, 87.3, 82.9, 78.9, 74] },
 ];
 
 // Baseline band-MAE (dB) recorded by the previous calibration (docs/calibration.md).
