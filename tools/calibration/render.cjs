@@ -4,6 +4,7 @@
 //
 //   node tools/calibration/render.cjs segments [outDir] [--sr 48000] [--seed 42] [--params file.json]
 //   node tools/calibration/render.cjs tests [outDir] [--cars mustang,ferrari] [--tests idle15,fastPull]
+//   node tools/calibration/render.cjs tests --cars all --tests fastPull,tipLift
 //   node tools/calibration/render.cjs perf
 //
 // Writes 32-bit float WAV files (dry mix = stems * mix gains, as export.js
@@ -14,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const WORKLET = process.env.WORKLET ? path.resolve(process.env.WORKLET) : '../../js/engine-worklet.js';
 const { EngineDSP, STEMS } = require(WORKLET);
-const { presetParams } = require(path.join(path.dirname(path.resolve(__dirname, WORKLET)), 'presets.js'));
+const { PRESETS, presetParams } = require(path.join(path.dirname(path.resolve(__dirname, WORKLET)), 'presets.js'));
 const { CARS, SEGMENTS, TESTS } = require('./scenarios.cjs');
 
 const BLOCK = 128;
@@ -126,7 +127,9 @@ function segmentRender(seg, opts = {}) {
 
 function testRender(car, name, opts = {}) {
   const test = TESTS[name];
-  const params = { ...presetParams(CARS[car].preset), ...(opts.params || {}) };
+  const preset = CARS[car]?.preset || car;
+  if (!Object.hasOwn(PRESETS, preset)) throw new Error('Unknown preset: ' + car);
+  const params = { ...presetParams(preset), ...(opts.params || {}) };
   const idle = +params['engine.idle'], red = +params['engine.redline'];
   const rpmPts = test.rpm.map(([t, v, kind]) => [t, kind === 'abs' ? v : idle + (red - idle) * v]);
   return render({
@@ -142,7 +145,9 @@ async function main() {
   const sr = +arg('sr', 48000), seed = +arg('seed', 42);
   const pfile = arg('params');
   const extra = pfile ? JSON.parse(fs.readFileSync(pfile, 'utf8')) : {};
-  const cars = (arg('cars', 'mustang,ferrari,subaru')).split(',');
+  const selection = arg('cars', 'mustang,ferrari,subaru');
+  const cars = selection === 'all' && cmd !== 'segments' ? Object.keys(PRESETS) :
+    selection === 'all' ? Object.keys(CARS) : selection.split(',');
   const report = {};
   if (cmd === 'segments') {
     for (const seg of SEGMENTS) {
@@ -173,7 +178,7 @@ async function main() {
       const r = testRender(car, arg('test', 'load3000'), { sr, seed, params: extra[car] || {}, keepStems: true });
       const stems = {}; STEMS.forEach((n, k) => { stems[n] = r.stems[k]; });
       for (const [name, o] of scenes) {
-        const out = renderScene(stems, sr, { ...base, camera: 'exterior', reverb: 0.5, layout: CAR_LAYOUTS[CARS[car].preset] || 'front', ...o });
+        const out = renderScene(stems, sr, { ...base, camera: 'exterior', reverb: 0.5, layout: CAR_LAYOUTS[CARS[car]?.preset || car] || 'front', ...o });
         writeWav(path.join(outDir, `${car}-${name}.wav`), out, sr);
         report[`${car}-${name}`] = signalStats(out, sr);
       }

@@ -102,6 +102,7 @@ export const PRESETS = {
     'engine.cycleVar': 0.25, 'engine.loadShape': 0.4,
     'pops.tone': 2000,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 1.5, 'mix.turbo': -4,
     'exhaust.model': 'dwg', 'engine.bore': 86, 'engine.stroke': 73.7, 'engine.rod': 121.5, 'engine.cr': 8.5, 'exhaust.primaryLen': 0.3, 'exhaust.primaryD': 38, 'exhaust.merge': true, 'exhaust.pipeLen': 2.6, 'exhaust.mufflerType': 'sport', 'exhaust.resonatorLen': 0.3, 'exhaust.tailLen': 0.4, 'exhaust.dwgGain': 172.9, 'exhaust.dwgIdleDb': 4,
   }),
   'mazda-rx7-fd': P({ car: 'Mazda RX-7 (FD3S)', engine: '13B-REW · twin-rotor 2×654 cc, twin-turbo', group: 'Japan' }, 'R2', {
@@ -117,6 +118,7 @@ export const PRESETS = {
     'acc.chain': 0,
     'pops.tone': 3000,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 1, 'mix.turbo': -3.5,
     'exhaust.model': 'dwg', 'engine.bore': 100, 'engine.stroke': 83, 'engine.cr': 9, 'exhaust.primaryLen': 0.35, 'exhaust.primaryD': 45, 'exhaust.pipeLen': 2.6, 'exhaust.mufflerType': 'sport', 'exhaust.tailLen': 0.4, 'exhaust.dwgGain': 57.7, 'exhaust.dwgIdleDb': 2.8,
   }),
   'subaru-impreza-sti': P({ car: 'Subaru Impreza WRX STI (GDB)', engine: 'EJ257 · 2.5 boxer-4 turbo, unequal headers', group: 'Japan' }, 'B4', {
@@ -148,6 +150,7 @@ export const PRESETS = {
     'engine.cycleVar': 0.25, 'engine.loadShape': 0.4,
     'pops.tone': 2300,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 1, 'exhaust.legacy': 0.30,
     'exhaust.model': 'dwg', 'engine.bore': 87, 'engine.stroke': 84, 'engine.rod': 153, 'engine.cr': 11.7, 'exhaust.primaryLen': 0.45, 'exhaust.primaryD': 40, 'exhaust.pipeLen': 2.4, 'exhaust.mufflerType': 'sport', 'exhaust.resonatorLen': 0.35, 'exhaust.tailLen': 0.35, 'exhaust.radiation': 0.95, 'exhaust.dwgGain': 131.8, 'exhaust.dwgIdleDb': 7.2,
   }),
   'honda-civic-type-r-ek9': P({ car: 'Honda Civic Type R (EK9)', engine: 'B16B · 1.6 I4 VTEC', group: 'Japan' }, 'I4', {
@@ -160,6 +163,7 @@ export const PRESETS = {
     'engine.cycleVar': 0.25, 'engine.loadShape': 0.4,
     'pops.tone': 2400,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 0.5, 'exhaust.legacy': 0.27,
     'exhaust.model': 'dwg', 'engine.bore': 81, 'engine.stroke': 77.4, 'engine.rod': 134, 'engine.cr': 10.8, 'exhaust.primaryLen': 0.4, 'exhaust.primaryD': 38, 'exhaust.pipeLen': 2.3, 'exhaust.mufflerType': 'stock', 'exhaust.tailLen': 0.35, 'exhaust.radiation': 0.95, 'exhaust.dwgGain': 528.6, 'exhaust.dwgIdleDb': -4.5,
   }),
   'mazda-787b': P({ car: 'Mazda 787B (Le Mans 1991)', engine: 'R26B · 4-rotor', group: 'Japan' }, 'R4', {
@@ -171,6 +175,7 @@ export const PRESETS = {
     'acc.fuelPump': 0.7, 'acc.alternator': 0.1, 'acc.chain': 0, 'acc.injectors': 0.3, 'vib.panels': 0.6, 'vib.rattleTone': 1800, 'cabin.boom': 12, 'cabin.modes': '55, 90, 140, 210',
     'pops.tone': 3200,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 2, 'exhaust.legacy': 0.43,
     'exhaust.model': 'dwg', 'engine.bore': 100, 'engine.stroke': 83, 'engine.cr': 10, 'exhaust.primaryLen': 0.8, 'exhaust.primaryD': 48, 'exhaust.merge': true, 'exhaust.pipeLen': 0.8, 'exhaust.mufflerType': 'race', 'exhaust.tailLen': 0.3, 'exhaust.radiation': 0.95, 'exhaust.dwgGain': 32.1, 'exhaust.dwgIdleDb': 14,
   }),
   'ferrari-458': P({ car: 'Ferrari 458 Italia', engine: 'F136 FB · 4.5 flat-plane V8, 9000 rpm', group: 'Europe' }, 'V8flat', {
@@ -209,6 +214,7 @@ export const PRESETS = {
     'acc.injectors': 0.35, 'acc.chain': 0.3,
     'pops.tone': 1800,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 3, 'exhaust.legacy': 0.3,
     'exhaust.model': 'dwg', 'engine.bore': 88, 'engine.stroke': 89, 'engine.rod': 141, 'engine.cr': 11, 'exhaust.primaryLen': 0.5, 'exhaust.primaryD': 42, 'exhaust.pipeLen': 1.4, 'exhaust.cross': 'x', 'exhaust.mufflerType': 'valved', 'exhaust.tailLen': 0.3, 'exhaust.radiation': 0.95, 'exhaust.dwgGain': 24.7, 'exhaust.dwgIdleDb': 9.7,
   }),
   'porsche-911-gt3': P({ car: 'Porsche 911 GT3 (991)', engine: '4.0 flat-6 · boxer, 9000 rpm', group: 'Europe' }, 'B6', {
@@ -222,6 +228,7 @@ export const PRESETS = {
     'acc.injectors': 0.35, 'acc.chain': 0.3,
     'pops.tone': 2400,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 2, 'exhaust.legacy': 0.31,
     'exhaust.model': 'dwg', 'engine.bore': 102, 'engine.stroke': 81.5, 'engine.rod': 127, 'engine.cr': 13.3, 'exhaust.primaryLen': 0.45, 'exhaust.primaryD': 42, 'exhaust.pipeLen': 1.0, 'exhaust.cross': 'h', 'exhaust.mufflerType': 'valved', 'exhaust.tailLen': 0.25, 'exhaust.radiation': 0.97, 'exhaust.dwgGain': 40.2, 'exhaust.dwgIdleDb': 12.7,
   }),
   'audi-sport-quattro-s1': P({ car: 'Audi Sport quattro S1 E2 (Group B)', engine: '2.1 I5 turbo · anti-lag', group: 'Europe' }, 'I5', {
@@ -235,6 +242,7 @@ export const PRESETS = {
     'acc.fuelPump': 0.5, 'vib.panels': 0.6, 'vib.lash': 0.8, 'cabin.boom': 11,
     'pops.tone': 2800,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 1, 'mix.turbo': -4,
     'exhaust.model': 'dwg', 'engine.bore': 79.5, 'engine.stroke': 86.4, 'engine.rod': 144, 'engine.cr': 7.5, 'exhaust.primaryLen': 0.3, 'exhaust.primaryD': 38, 'exhaust.pipeLen': 1.8, 'exhaust.mufflerType': 'race', 'exhaust.tailLen': 0.4, 'exhaust.dwgGain': 37.9, 'exhaust.dwgIdleDb': 13.6,
   }),
   'harley-v-twin': P({ car: 'Harley-Davidson (V-twin)', engine: '45° V-twin · uneven 315°/405° firing', group: 'Motorcycles' }, 'VT45', {
@@ -249,6 +257,7 @@ export const PRESETS = {
     'vib.panels': 0, 'cabin.boom': 0, 'vib.lash': 0.6, 'acc.alternator': 0.1, 'acc.fuelPump': 0, 'acc.chain': 0.1, 'vib.exhaust': 0.2, 'engine.cycleVar': 0.6,
     'pops.tone': 1200,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': -0.5, 'exhaust.legacy': 0.32,
     'exhaust.model': 'dwg', 'engine.bore': 95.3, 'engine.stroke': 111.1, 'engine.rod': 190, 'engine.cr': 9.2, 'exhaust.primaryLen': 0.9, 'exhaust.primaryD': 45, 'exhaust.merge': true, 'exhaust.pipeLen': 0.5, 'exhaust.mufflerType': 'stock', 'exhaust.tailLen': 0.3, 'exhaust.dwgGain': 11.1, 'exhaust.dwgIdleDb': 14.4,
   }),
   'honda-cr250r': P({ car: 'Honda CR250R (motocross)', engine: '249 cc 2T · single-cylinder two-stroke', group: 'Motorcycles' }, 'S1T2', {
@@ -262,6 +271,7 @@ export const PRESETS = {
     'vib.panels': 0, 'cabin.boom': 0, 'vib.lash': 0.6, 'acc.alternator': 0, 'acc.fuelPump': 0, 'acc.chain': 0, 'acc.injectors': 0, 'acc.belt': 0, 'vib.exhaust': 0.15, 'engine.cycleVar': 0.7,
     'pops.tone': 2800,
     // physical exhaust: engine geometry and exhaust layout
+    'exhaust.legacy': 0.27,
     'exhaust.model': 'dwg', 'engine.bore': 66.4, 'engine.stroke': 72, 'engine.rod': 125, 'engine.cr': 8.5, 'exhaust.primaryLen': 0.12, 'exhaust.primaryD': 38, 'exhaust.pipeLen': 0.3, 'exhaust.mufflerType': 'expansion', 'exhaust.tailLen': 0.25, 'exhaust.radiation': 0.95, 'exhaust.dwgGain': 140.8, 'exhaust.dwgIdleDb': -4.8,
   }),
   'ford-mustang-gt': P({ car: 'Ford Mustang GT (S550)', engine: '5.0 Coyote · V8 cross-plane', group: 'USA' }, 'V8cross', {
@@ -292,13 +302,14 @@ export const PRESETS = {
     'acc.belt': 0.35, 'acc.alternator': 0.3,
     'pops.tone': 1400,
     // physical exhaust: engine geometry and exhaust layout
-    'exhaust.model': 'dwg', 'engine.bore': 103.9, 'engine.stroke': 90.9, 'engine.rod': 156, 'engine.cr': 9.5, 'exhaust.primaryLen': 0.45, 'exhaust.primaryD': 45, 'exhaust.pipeLen': 2.0, 'exhaust.cross': 'x', 'exhaust.mufflerType': 'valved', 'exhaust.resonatorLen': 0.4, 'exhaust.tailLen': 0.5, 'exhaust.dwgGain': 31.5, 'exhaust.dwgIdleDb': 13,
+    'mix.exhaust': 2, 'mix.supercharger': -6, 'exhaust.dwgIdleDb': 16,
+    'exhaust.model': 'dwg', 'engine.bore': 103.9, 'engine.stroke': 90.9, 'engine.rod': 156, 'engine.cr': 9.5, 'exhaust.primaryLen': 0.45, 'exhaust.primaryD': 45, 'exhaust.pipeLen': 2.0, 'exhaust.cross': 'x', 'exhaust.mufflerType': 'valved', 'exhaust.resonatorLen': 0.4, 'exhaust.tailLen': 0.5, 'exhaust.dwgGain': 31.5,
   }),
   'ford-f250-powerstroke': P({ car: 'Ford F-250 Super Duty', engine: '6.7 Power Stroke · V8 turbo-diesel', group: 'USA' }, 'V8cross', {
     'engine.firingOrder': '1-2-7-3-4-5-6-8', 'engine.bankA': '1,2,3,4',
     'engine.idle': 650, 'engine.redline': 3800, 'engine.limiter': 4000, 'engine.inertia': 1.8,
     'engine.bankInterval': 2, 'engine.basePitch': 38, 'engine.decay': 20, 'engine.sweepStart': 2.0, 'engine.click': 0.9, 'engine.clickTone': 1500,
-    'engine.knock': 0.8, 'engine.knockFreq': 2600, 'engine.mechanical': 0.4, 'engine.harmonics': 0.15,
+    'engine.knock': 0.8, 'engine.knockFreq': 2600, 'engine.mechanical': 0.32, 'engine.harmonics': 0.15,
     'exhaust.length': 3.2, 'exhaust.diameter': 100, 'exhaust.feedback': 0.4, 'exhaust.muffler': 0.5, 'exhaust.scream': 0,
     'dist.drive': 1.2, 'dist.rpmDrive': 1, 'dist.loadDrive': 2,
     'turbo.enabled': true, 'turbo.spoolRPM': 1600, 'turbo.lag': 1.2, 'turbo.whistleMin': 1500, 'turbo.whistleMax': 5000, 'turbo.level': 0.8, 'turbo.bov': 'none', 'turbo.whoosh': 0.7,
@@ -307,6 +318,7 @@ export const PRESETS = {
     'engine.bankInterval': 0.5, 'engine.body': 0.6,
     'acc.injectors': 1.0, 'acc.injTone': 4200, 'acc.belt': 0.3, 'acc.alternator': 0.4, 'vib.panels': 0.5, 'vib.panelFreq': 35, 'engine.cycleVar': 0.6,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 1.5, 'mix.turbo': -4,
     'exhaust.model': 'dwg', 'engine.bore': 99, 'engine.stroke': 108, 'engine.rod': 176, 'engine.cr': 16.2, 'engine.heat': 22, 'exhaust.primaryLen': 0.25, 'exhaust.primaryD': 50, 'exhaust.merge': true, 'exhaust.pipeLen': 3.0, 'exhaust.mufflerType': 'stock', 'exhaust.tailLen': 0.6, 'exhaust.dwgGain': 72.4, 'exhaust.dwgIdleDb': 9.9,
   }),
   'lexus-lfa': P({ car: 'Lexus LFA', engine: '1LR-GUE · 4.8 V10, 9000 rpm', group: 'Japan' }, 'V10', {
@@ -320,6 +332,7 @@ export const PRESETS = {
     'acc.injectors': 0.35, 'acc.chain': 0.3,
     'pops.tone': 2500,
     // physical exhaust: engine geometry and exhaust layout
+    'mix.exhaust': 2.5, 'exhaust.legacy': 0.31,
     'exhaust.model': 'dwg', 'engine.bore': 88, 'engine.stroke': 79, 'engine.rod': 135, 'engine.cr': 12, 'exhaust.primaryLen': 0.6, 'exhaust.primaryD': 40, 'exhaust.pipeLen': 1.2, 'exhaust.cross': 'x', 'exhaust.mufflerType': 'valved', 'exhaust.tailLen': 0.3, 'exhaust.radiation': 0.97, 'exhaust.dwgGain': 55.1, 'exhaust.dwgIdleDb': 10.9,
   }),
 };

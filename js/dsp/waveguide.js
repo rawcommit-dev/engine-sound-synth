@@ -210,7 +210,7 @@ export class ExhaustNetwork {
   inject(cyl, p) { this.valveSrc[cyl] += p; }
 
   // One sample. Returns nothing; read this.tails[k].out.
-  process(collectorNoise) {
+  process(collectorNoise, otherNoise = collectorNoise) {
     const tubes = this.tubes;
     for (let i = 0; i < tubes.length; i++) tubes[i].read();
     const vt = this.valveTubes, vc = this.valveCyl;
@@ -219,7 +219,8 @@ export class ExhaustNetwork {
       t.fIn = this.valveR[cyl] * t.bOut + this.valveSrc[cyl];
       this.valveSrc[cyl] = 0;
     }
-    for (let i = 0; i < this.collJ.length; i++) this.collJ[i].src = collectorNoise;
+    this.collJ[0].src = collectorNoise;
+    if (this.collJ.length > 1) this.collJ[1].src = otherNoise;
     const js = this.junctions;
     for (let i = 0; i < js.length; i++) js[i].run();
     for (let i = 0; i < this.closed.length; i++) this.closed[i].bIn = this.closed[i].fOut; // rigid end

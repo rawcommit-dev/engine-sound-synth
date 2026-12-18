@@ -83,14 +83,17 @@ export class CylinderBank {
    * Returns the outflow (volume velocity, normalized; negative = backflow).
    */
   step(cyl, th, pe, dthDeg, kFlow) {
-    const x = th / this.cycle * N; const i = Math.min(N, x | 0);
-    const lift = this.lift[i];
+    // Interpolate at the actual crank angle. Quantizing the valve and
+    // piston to the table grid produces a moving buzz during RPM sweeps.
+    const x = th / this.cycle * N, i = Math.min(N - 1, x | 0), f = x - i;
+    const lift = this.lift[i] + f * (this.lift[i + 1] - this.lift[i]);
     this.area[cyl] = lift;
     if (!this.open[cyl] || lift <= 0) {
       if (th > this.evo + this.evDur) this.open[cyl] = 0;
       this.flow[cyl] = 0; return 0;
     }
-    const v = this.vol[i], dv = this.dvol[i] * dthDeg;
+    const v = this.vol[i] + f * (this.vol[i + 1] - this.vol[i]);
+    const dv = (this.dvol[i] + f * (this.dvol[i + 1] - this.dvol[i])) * dthDeg;
     let p = this.p[cyl];
     // quasi-steady orifice flow, choked above the critical ratio
     const hi = p > pe ? p : pe, lo = p > pe ? pe : p;

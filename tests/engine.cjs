@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EngineDSP, STEMS } = require('../js/engine-worklet.js');
+const { CylinderBank } = require('../js/dsp/cylinder.js');
 const { PRESETS, presetParams } = require('../js/presets.js');
 const { ENVIRONMENTS, makeImpulse } = require('../js/engine-synth.js');
 
@@ -79,11 +80,99 @@ test('changing header length affects exhaust independently of intake and block',
   assert.ok(identical(2));
 });
 
+test('exhaust opening moves continuously between cam table samples', () => {
+  for (const cycle of [360, 720]) {
+    const bank = new CylinderBank({ cycle, bore: 86, stroke: 86, rod: 145, cr: 10, evo: 110, evDur: 200 }, 1);
+    bank.arm(1, 1, 1, -12, 45, 18);
+    const area = t => {
+      bank.step(1, t, 1, 0.1, 0.02);
+      return bank.area[1];
+    };
+    const step = cycle / 1440;
+    const a = area(150), b = area(150 + step / 2), c = area(150 + step);
+    assert.ok(c > a && Math.abs(b - (a + c) / 2) < 1e-8);
+  }
+});
+
+test('independent collector excitation stays on its own bank without a crossover', () => {
+  const params = { ...presetParams('ford-mustang-gt'), 'exhaust.cross': 'none', 'exhaust.merge': false };
+  const dsp = new EngineDSP(48000, { params });
+  dsp.rebuild();
+  const net = dsp.net;
+  assert.equal(net.tails.length, 2);
+  net.setState(520, 20, 1);
+  let peak = 0;
+  for (let i = 0; i < 2048; i++) {
+    net.process(0, i === 0 ? 1 : 0);
+    assert.ok(Math.abs(net.tails[0].out) < 1e-10);
+    peak = Math.max(peak, Math.abs(net.tails[1].out));
+  }
+  assert.ok(peak > 1e-5);
+});
+
+test('throttle transitions keep lash and anti-lag free of abrupt sample jumps', () => {
+  const { testRender } = require('../tools/calibration/render.cjs');
+  for (const [car, scenario] of [
+    ['harley-v-twin', 'tipLift'],
+    ['audi-sport-quattro-s1', 'blip'],
+    ['ford-f250-powerstroke', 'fastPull'],
+  ]) {
+    const { stats } = testRender(car, scenario);
+    assert.equal(stats.nan, 0, car);
+    assert.equal(stats.clickWindows, 0, car);
+    assert.ok(stats.peak > 0 && !stats.clipped, car);
+  }
+});
+
+test('idle voicing follows shaft speed, fades on tip-in and stays off during overrun', () => {
+  const params = presetParams('nissan-skyline-r34');
+  const idle = params['engine.idle'];
+  const dsp = new EngineDSP(48000, { params, rpm: idle, seed: 42 });
+  const out = STEMS.map(() => [new Float32Array(128), new Float32Array(128)]);
+  function run(rpm, pedal) {
+    for (let b = 0; b < 180; b++) dsp.render(out, 128, [rpm], [pedal]);
+  }
+  run(idle, 0);
+  assert.ok(dsp.idleWeight > 0.98 && dsp.cfg.fillScatter > 0);
+  assert.notEqual(dsp.charge[1], dsp.charge[2]);
+  run(idle, 1);
+  assert.ok(dsp.idleWeight < 0.01);
+  run(5000, 1);
+  assert.ok(dsp.bitePower > 0 && dsp.exPower > 0);
+  run(3500, 0);
+  assert.ok(dsp.idleWeight < 0.01);
+  run(idle, 0);
+  assert.ok(dsp.idleWeight > 0.95);
+});
+
 test('Mustang follows the specified cross-plane firing order', () => {
   const dsp = new EngineDSP(48000, { params: presetParams('ford-mustang-gt') });
   dsp.rebuild();
   assert.deepEqual([...dsp.evCyl], [1, 5, 4, 8, 6, 3, 7, 2]);
   assert.deepEqual([...dsp.evBank], [0, 1, 0, 1, 1, 0, 1, 0]);
+});
+
+test('changing bank assignment rebuilds the cylinder routing even with the same firing order', () => {
+  const dsp = new EngineDSP(48000, { params: presetParams('ford-mustang-gt') });
+  dsp.rebuild();
+  const original = dsp.net;
+  dsp.P['engine.bankA'] = '1,3,5,7';
+  dsp.rebuild();
+  assert.notEqual(dsp.net, original);
+  assert.deepEqual(dsp.cylAngles.map(c => c.bank), [...dsp.evBank]);
+  assert.deepEqual([...dsp.evBank], [0, 0, 1, 1, 1, 0, 0, 1]);
+});
+
+test('fuel cut does not apply sustained braking twice to externally driven RPM', () => {
+  const dsp = new EngineDSP(48000, { params: presetParams('ford-mustang-gt'), rpm: 1800, throttle: 0 });
+  const out = STEMS.map(() => [new Float32Array(128), new Float32Array(128)]);
+  let average = 0;
+  for (let b = 0; b < 750; b++) {
+    dsp.render(out, 128, [1800], [0]);
+    if (b >= 375) average += dsp.crankVel / 375;
+  }
+  assert.ok(dsp.cutting);
+  assert.ok(Math.abs(average) < 0.002, String(average));
 });
 
 for (const sr of [44100, 48000]) {
