@@ -1,7 +1,9 @@
 // EngineSynth — public API + realtime audio graph + a small car simulation
 // (flywheel inertia, gearbox, shifts). All pulse scheduling happens on the
 // audio thread (AudioWorklet); this file only drives rpm/throttle targets.
-import { DEFAULTS, PRESETS, STEMS, presetParams } from './presets.js';
+import { earlyReflections, fdnImpulse } from './acoustics/room.js';
+import { applyCharacter } from './profiles/character.js';
+import { CAR_LAYOUTS, DEFAULTS, PRESETS, STEMS, presetParams } from './presets.js';
 
 export const WORKLET_URL = new URL('./engine-worklet.js', import.meta.url).href;
 const dbToGain = (d) => Math.pow(10, d / 20);
@@ -19,12 +21,24 @@ export const CAMERAS = {
    ground reflection strength and an optional low-mid "boom" (tunnels). */
 export const ENVIRONMENTS = {
   open: { er: [], rt: 0.9, shape: 4, bright: 0.55, wet: 0.12, ground: 0.7 },
-  street: { er: [[23, 0.45, -0.8], [29, 0.4, 0.8], [52, 0.26, -0.6], [61, 0.23, 0.6], [84, 0.15, -0.3], [97, 0.13, 0.4], [131, 0.08, -0.5]], rt: 1.5, shape: 3.2, bright: 0.5, wet: 0.35, ground: 0.7 },
-  tunnel: { er: [[9, 0.55, -0.7], [13, 0.5, 0.7], [21, 0.45, -0.4], [27, 0.42, 0.5], [36, 0.38, -0.8], [44, 0.34, 0.8], [57, 0.3, -0.2], [66, 0.27, 0.3], [83, 0.22, -0.6], [97, 0.2, 0.6]], rt: 3.4, shape: 2.2, bright: 0.32, wet: 0.75, ground: 0.8, boom: { f: 110, g: 5 } },
-  garage: { er: [[7, 0.5, -0.4], [11, 0.46, 0.5], [17, 0.4, -0.8], [24, 0.34, 0.7], [33, 0.28, -0.2], [45, 0.2, 0.3]], rt: 2.0, shape: 2.8, bright: 0.72, wet: 0.55, ground: 0.8, boom: { f: 180, g: 3 } },
+  // geo: cross-section for image-source early reflections; rt60: [low, mid, high] s for the FDN late field
+  street: { geo: { w: 16, open: true, absorb: [0.08, 0.12, 0.3] }, rt60: [1.7, 1.4, 0.7], er: [[23, 0.45, -0.8], [29, 0.4, 0.8], [52, 0.26, -0.6], [61, 0.23, 0.6], [84, 0.15, -0.3], [97, 0.13, 0.4], [131, 0.08, -0.5]], rt: 1.5, shape: 3.2, bright: 0.5, wet: 0.35, ground: 0.7 },
+  tunnel: { geo: { w: 9.5, h: 5.6, absorb: [0.04, 0.07, 0.2] }, rt60: [4.2, 3.3, 1.3], er: [[9, 0.55, -0.7], [13, 0.5, 0.7], [21, 0.45, -0.4], [27, 0.42, 0.5], [36, 0.38, -0.8], [44, 0.34, 0.8], [57, 0.3, -0.2], [66, 0.27, 0.3], [83, 0.22, -0.6], [97, 0.2, 0.6]], rt: 3.4, shape: 2.2, bright: 0.32, wet: 0.75, ground: 0.8, boom: { f: 110, g: 5 } },
+  garage: { geo: { w: 14, h: 2.7, absorb: [0.06, 0.1, 0.28] }, rt60: [2.5, 2.0, 0.95], er: [[7, 0.5, -0.4], [11, 0.46, 0.5], [17, 0.4, -0.8], [24, 0.34, 0.7], [33, 0.28, -0.2], [45, 0.2, 0.3]], rt: 2.0, shape: 2.8, bright: 0.72, wet: 0.55, ground: 0.8, boom: { f: 180, g: 3 } },
   track: { er: [[112, 0.32, 0.5], [176, 0.14, -0.3]], rt: 1.1, shape: 3.5, bright: 0.45, wet: 0.14, ground: 0.7 },
   mountain: { er: [[340, 0.3, 0.6], [610, 0.16, -0.5], [905, 0.08, 0.2]], rt: 2.6, shape: 3, bright: 0.35, wet: 0.18, ground: 0.6 },
   dry: { er: [], rt: 0.5, shape: 4, bright: 0.5, wet: 0, ground: 0 },
+};
+// Road surface under the car and mic: ground reflection strength and brightness.
+export const SURFACES = {
+  asphalt: { g: 1, lp: 6000 }, concrete: { g: 1.12, lp: 9000 }, wet: { g: 1.2, lp: 11000 }, gravel: { g: 0.7, lp: 3500 }, grass: { g: 0.45, lp: 2200 },
+};
+// Source positions along the car (m, + = forward of the centre) per layout, by stem.
+export const SOURCE_POS = {
+  front: { engine: 1.3, exhaust: -2.3, intake: 1.6, turbo: 1.1, supercharger: 1.4, transmission: 0.2, pops: -2.3, chassis: 0 },
+  mid: { engine: -0.9, exhaust: -2.2, intake: -0.5, turbo: -1.1, supercharger: -0.8, transmission: -1.6, pops: -2.2, chassis: 0 },
+  rear: { engine: -1.7, exhaust: -2.3, intake: -1.4, turbo: -1.6, supercharger: -1.5, transmission: -0.6, pops: -2.3, chassis: 0 },
+  bike: { engine: 0.1, exhaust: -0.7, intake: 0.3, turbo: 0, supercharger: 0, transmission: 0, pops: -0.7, chassis: 0 },
 };
 const LISTENER_KEYS = (k) => k === 'mix.camera' || k === 'mix.reverb' || k.startsWith('env.');
 
@@ -98,6 +112,9 @@ export class EngineSynth extends EventTarget {
   /** Direct control (e.g. from a game). Overrides the built-in simulation until gas()/setMode() is used. */
   setRPM(rpm) { this.sim.external = true; this.sim.extRpm = +rpm; }
   setThrottle(x) { this.sim.extThr = x == null ? null : clamp(+x, 0, 1); this.sim.pedal = this.sim.extThr == null ? 1 : Math.max(0.05, this.sim.extThr); }
+  // Engine load (0..1) independent of the pedal: e.g. a game's torque demand.
+  // null hands load back to the throttle and the manifold model.
+  setLoad(x) { this.extLoad = x == null ? null : clamp(+x, 0, 1); if (this.node) this.node.port.postMessage({ type: 'load', value: this.extLoad }); }
   setPreset(name) {
     if (!PRESETS[name]) throw new Error('Unknown preset: ' + name);
     this.presetId = name;
@@ -136,11 +153,24 @@ export class EngineSynth extends EventTarget {
       dl[i] = d / c; pan[i] = clamp(x / (Math.abs(x) + 12), -1, 1); gn[i] = Math.min(1.4, 10 / d) * (i === 0 || i === n - 1 ? 0 : 1);
       lp[i] = clamp(22000 * Math.pow(12 / d, 0.9), 900, 20000);
     }
-    const D = this.dop;
+    const D = this.dop, end = t0 + seconds + 0.02;
     D.gain.gain.setValueAtTime(D.gain.gain.value, ctx.currentTime);
     D.gain.gain.linearRampToValueAtTime(0, t0 - 0.002);
     [[D.delay.delayTime, dl], [D.pan.pan, pan], [D.gain.gain, gn], [D.lp.frequency, lp]].forEach(([p, arr]) => { p.cancelScheduledValues(t0); p.setValueCurveAtTime(arr, t0, seconds); });
-    const end = t0 + seconds + 0.02;
+    // per-source offsets: front and rear of the car reach the listener at different times and angles
+    const lay = this.params['car.layout'] && this.params['car.layout'] !== 'auto' ? this.params['car.layout'] : CAR_LAYOUTS[this.presetId] || 'front';
+    const pos = SOURCE_POS[lay] || SOURCE_POS.front, off = 0.012;
+    STEMS.forEach((stem, k) => {
+      const sd = new Float32Array(n), sp = new Float32Array(n), q = pos[stem] || 0;
+      for (let i = 0; i < n; i++) {
+        const tt = i / (n - 1) * seconds, x = -150 + v * tt;
+        sd[i] = off + (Math.hypot(x + q, h) - Math.hypot(x, h)) / c;
+        sp[i] = clamp(((x + q) / (Math.abs(x + q) + 12) - x / (Math.abs(x) + 12)) * 0.8, -1, 1);
+      }
+      const P = this.srcPath[k];
+      P.d.delayTime.cancelScheduledValues(t0); P.d.delayTime.setValueCurveAtTime(sd, t0, seconds); P.d.delayTime.setValueAtTime(0, end);
+      P.p.pan.cancelScheduledValues(t0); P.p.pan.setValueCurveAtTime(sp, t0, seconds); P.p.pan.setValueAtTime(0, end);
+    });
     D.delay.delayTime.setValueAtTime(0, end); D.pan.pan.setValueAtTime(0, end); D.lp.frequency.setValueAtTime(20000, end);
     D.gain.gain.setValueAtTime(0, end); D.gain.gain.linearRampToValueAtTime(1, end + 0.3);
     this.sim.flyby = seconds + 0.4;
@@ -156,13 +186,23 @@ export class EngineSynth extends EventTarget {
       processorOptions: { params: this.params, rpm: this.sim.rpm, report: true, seed: (Math.random() * 1e9) | 0 },
     });
     this.node.port.onmessage = (e) => { if (e.data && e.data.type === 'status') Object.assign(this.status, e.data); };
+    if (this.extLoad != null) this.node.port.postMessage({ type: 'load', value: this.extLoad });
     this.rpmP = this.node.parameters.get('rpm'); this.thrP = this.node.parameters.get('throttle');
     this.bus = ctx.createGain();
-    this.stemGains = STEMS.map((s, i) => { const g = ctx.createGain(); this.node.connect(g, i); g.connect(this.bus); return g; });
+    // each stem is its own source: a small delay and pan of its own during pass-bys
+    this.srcPath = STEMS.map(() => ({ d: ctx.createDelay(0.1), p: ctx.createStereoPanner() }));
+    this.stemGains = STEMS.map((s, i) => { const g = ctx.createGain(); this.node.connect(g, i); g.connect(this.srcPath[i].d).connect(this.srcPath[i].p).connect(this.bus); return g; });
     this.stemAn = this.stemGains.map((g) => { const a = ctx.createAnalyser(); a.fftSize = 512; g.connect(a); return a; });
     this.camLP = ctx.createBiquadFilter(); this.camLP.type = 'lowpass'; this.camLP.Q.value = 0.5;
     this.camShelf = ctx.createBiquadFilter(); this.camShelf.type = 'lowshelf'; this.camShelf.frequency.value = 140;
     this.bus.connect(this.camLP).connect(this.camShelf);
+    // structure-borne path into the cabin: engine, gearbox and body vibration through
+    // the mounts and floor, low-passed and coloured by a floor-panel resonance
+    this.sbLP = ctx.createBiquadFilter(); this.sbLP.type = 'lowpass'; this.sbLP.frequency.value = 170; this.sbLP.Q.value = 0.6;
+    this.sbRes = ctx.createBiquadFilter(); this.sbRes.type = 'peaking'; this.sbRes.frequency.value = 48; this.sbRes.Q.value = 2.2; this.sbRes.gain.value = 6;
+    this.sbG = ctx.createGain(); this.sbG.gain.value = 0;
+    ['engine', 'transmission', 'chassis'].forEach((st) => this.stemGains[STEMS.indexOf(st)].connect(this.sbLP));
+    this.sbLP.connect(this.sbRes).connect(this.sbG).connect(this.camShelf);
     // cabin: fixed acoustic modes — engine harmonics sweeping through them give rpm-dependent boom
     let node = this.camShelf;
     this.modes = [0, 1, 2, 3].map(() => { const b = ctx.createBiquadFilter(); b.type = 'peaking'; b.gain.value = 0; node.connect(b); node = b; return b; });
@@ -214,7 +254,9 @@ export class EngineSynth extends EventTarget {
       }, 350);
     }
     this.envKey = key;
-    this.taps = env.er.map(e => {
+    const nTaps = env.geo ? 12 : env.er.length;
+    this.taps = Array.from({ length: nTaps }, (_, i) => {
+      const e = env.geo ? [0, 0, 0] : env.er[i];
       const d = ctx.createDelay(1.2), g = ctx.createGain(), p = ctx.createStereoPanner();
       g.gain.value = 0; p.pan.value = e[2];
       this.erLP.connect(d).connect(g).connect(p).connect(this.erSum);
@@ -223,7 +265,11 @@ export class EngineSynth extends EventTarget {
     this.conv = ctx.createConvolver();
     this.conv.normalize = false;
     const onset = env.er.length ? Math.min(0.15, env.er[0][0] / 1000 + 0.016) : 0.028;
-    this.conv.buffer = makeImpulse(ctx, env.rt, env.shape, env.bright, onset);
+    if (env.rt60) {
+      const { L, R } = fdnImpulse(ctx.sampleRate, { rt60: env.rt60, onset, density: env.geo && env.geo.h ? env.geo.h / 5 + 0.5 : 1 });
+      const b = ctx.createBuffer(2, L.length, ctx.sampleRate); b.copyToChannel(L, 0); b.copyToChannel(R, 1);
+      this.conv.buffer = b;
+    } else this.conv.buffer = makeImpulse(ctx, env.rt, env.shape, env.bright, onset);
     this.tail = ctx.createGain();
     this.tail.gain.value = 0;
     this.tail.gain.setTargetAtTime(1, now, 0.045);
@@ -231,7 +277,7 @@ export class EngineSynth extends EventTarget {
   }
   _applyMix() {
     if (!this.ctx || !this.stemGains) return;
-    const p = this.params, cam = CAMERAS[p['mix.camera']] || CAMERAS.exterior, now = this.ctx.currentTime;
+    const p = applyCharacter(this.params), cam = CAMERAS[p['mix.camera']] || CAMERAS.exterior, now = this.ctx.currentTime;
     const anySolo = STEMS.some((s) => this.solo[s]);
     STEMS.forEach((s, i) => {
       const on = anySolo ? !!this.solo[s] : !this.mute[s];
@@ -239,6 +285,7 @@ export class EngineSynth extends EventTarget {
       this.stemGains[i].gain.setTargetAtTime(g, now, 0.02);
     });
     this.camLP.frequency.setTargetAtTime(cam.lp, now, 0.05);
+    this.sbG.gain.setTargetAtTime(p['mix.camera'] === 'interior' ? dbToGain(+(p['cabin.structure'] ?? 4)) * 0.6 : 0, now, 0.05);
     this.camShelf.gain.setTargetAtTime(cam.shelf, now, 0.05);
     // cabin modes (only heard from the cabin camera)
     const modes = String(p['cabin.modes'] ?? '').split(/[^0-9.]+/).map(Number).filter((x) => x > 0);
@@ -259,7 +306,7 @@ export class EngineSynth extends EventTarget {
     const dt = hl > 0 ? (Math.hypot(d, hl + hs) - Math.hypot(d, hl - hs)) / 343 : 0;
     this.gDel.delayTime.setTargetAtTime(clamp(dt, 0, 0.045), now, 0.05);
     const groundRatio = Math.hypot(d, hl - hs) / Math.hypot(d, hl + hs);
-    this.gGain.gain.setTargetAtTime(hl > 0 ? env.ground * groundRatio * 0.63 : 0, now, 0.05);
+    this.gGain.gain.setTargetAtTime(hl > 0 ? env.ground * groundRatio * 0.63 * (SURFACES[p['env.surface']] || SURFACES.asphalt).g : 0, now, 0.05);
     this.envBoom.frequency.value = env.boom ? env.boom.f : 120;
     this.envBoom.gain.setTargetAtTime(env.boom ? env.boom.g * cam.wet * Math.min(1, amt) * 0.6 : 0, now, 0.05);
     const far = cam.dist == null ? clamp(Math.sqrt(d / 6), 0.6, 4) : 0.6; // the farther, the more space relative to the direct sound
@@ -269,7 +316,17 @@ export class EngineSynth extends EventTarget {
     const key = p['env.type'] || 'open';
     const changed = key !== this.envKey;
     if (changed) this._changeEnvironment(key, env, now);
+    const surf = SURFACES[p['env.surface']] || SURFACES.asphalt;
+    this.gLP.frequency.setTargetAtTime(surf.lp, now, 0.05);
+    const img = env.geo ? earlyReflections(env.geo, Math.max(d, 1), { hl: hl > 0 ? hl : 1.2 }) : null;
     this.taps.forEach((tp, i) => {
+      if (img) {
+        const e = img[i];
+        if (changed) tp.d.delayTime.value = e.delay; else tp.d.delayTime.setTargetAtTime(e.delay, now, 0.05);
+        tp.p.pan.setTargetAtTime(e.pan, now, 0.05);
+        tp.g.gain.setTargetAtTime(e.gain * 0.55 * amt * cam.wet * (0.6 + 0.4 * e.hf), now, 0.05);
+        return;
+      }
       const e = env.er[i];
       // Infer lateral image-source separation from the reference delay at 6 m.
       const extra = 0.343 * e[0];

@@ -85,7 +85,8 @@ import { EngineSynth } from './js/engine-synth.js';
 const synth = new EngineSynth({ preset: 'ferrari-458' });
 await synth.start();              // call from a user gesture (browser autoplay rules)
 synth.setRPM(6500);               // drive it from your own physics
-synth.setThrottle(1);             // 0…1 load: on-throttle / lift-off
+synth.setThrottle(1);             // 0…1 pedal: on-throttle / lift-off
+synth.setLoad(0.4);               // optional 0…1 engine load from your torque model; null = from pedal
 synth.setPreset('mazda-rx7-fd');
 synth.setParam('exhaust.length', 1.8);
 synth.setStemSolo('turbo', true);

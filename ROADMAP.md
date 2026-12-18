@@ -48,15 +48,15 @@ node render.cjs perf out/<tag>                                         # ms per 
 |---|---|---|
 | 1 | Baseline: code study, renders, tests, performance | ✅ done |
 | 2 | Analysis system `tools/calibration/` | ✅ core done (see open items) |
-| 3 | Remove synthetic smoothness | 🟡 mostly done: lift-off chain and micro-transients open |
-| 4 | Digital waveguide exhaust network | ⏳ |
-| 5 | Cylinder model (geometry, Wiebe, valve flow, crank) | ⏳ |
-| 6 | `setLoad()`, manifold pressure, thermal model, Helmholtz | ⏳ |
-| 7 | Staged recalibration (Optuna / CMA-ES), holdout checks | ⏳ |
-| 8 | Acoustics: body modes, spatial sources, tunnel FDN, street, cabin, Doppler | ⏳ |
-| 9 | Character section and Factory / Sport / Race / Cinematic / Raw modes | ⏳ |
-| 10 | Profiling, 44.1/48 kHz, offline, seeds, module split | 🟡 measurement in place |
-| 11 | Hybrid statistical profiles (only if needed) | ⏸ only if procedural hits a ceiling |
+| 3 | Remove synthetic smoothness | ✅ done (micro-transients built but off: they did not help the metrics) |
+| 4 | Digital waveguide exhaust network | ✅ `js/dsp/waveguide.js`, default for Mustang, Ferrari, Subaru |
+| 5 | Cylinder model (geometry, Wiebe, valve flow, crank) | ✅ `js/dsp/cylinder.js` (crank from stage 3) |
+| 6 | `setLoad()`, manifold pressure, thermal model, Helmholtz | ✅ |
+| 7 | Staged recalibration (Optuna / CMA-ES), holdout checks | ✅ lift chain, then physical exhaust per car |
+| 8 | Acoustics: body modes, spatial sources, tunnel FDN, street, cabin, Doppler | ✅ `js/acoustics/` (see limits) |
+| 9 | Character section and Factory / Sport / Race / Cinematic / Raw modes | ✅ `js/profiles/character.js` |
+| 10 | Profiling, 44.1/48 kHz, offline, seeds, module split | ✅ |
+| 11 | Hybrid statistical profiles (only if needed) | ⏸ not started: see "Stage 11 decision" |
 
 ## Stage 1: baseline (2026-12-18, commit 7a111fe)
 
@@ -118,18 +118,78 @@ Dead ends, kept for the record:
 - A plain linear crossfade between variants with independent phases lost about 1.8 dB of high-order power mid-fade. Fixed with constant-power crossfading.
 - Strouhal noise at the tailpipe alone moved the Ferrari's flow noise from ~550 Hz down to ~200 Hz, giving −1 to −2 dB above 400 Hz. A "primary runner jet" at higher velocity made the Mustang about 7 dB too bright above 1.5 kHz. Kept: the calibrated port noise plus a per-car tailpipe share.
 
-Still open in stage 3:
-- **Lift-off state chain:** residual burn → fuel cut with air pumping → recovery, and pops from fuel that has built up in the pipe. Lift texture is the furthest from the recordings: Subaru lift band_std is 4.75 in the recording and 1.0 in the synth, Ferrari lift cycle_var is 0.82 vs 0.44.
-- Quiet micro-transients (valve seating, small knocks): transient density is not yet compared with the recordings.
-- Check how the lift-off pitch drop sounds against the lift segments (rpm traces exist).
+Stage 3, second part (lift-off and micro-transients):
+- **Lift-off as a chain of states.** Residual burn for `engine.cutDelay` (0.12 s), then fuel cut: unburned cylinders only pump air (`engine.pumpPressure`, `pumpLevel`, `pumpOrder`), then recovery near idle. Fuel left on the port walls is released into the pipe during the cut; it and the exhaust temperature (EGT, own thermal model with 1.2 s up / 3.5 s down) drive the overrun pops (`pops.fuelGain`). EGT also sets the speed of sound in the pipes.
+- Pumping parameters tuned with `tools/calibration/tune.py` on the three lift segments (2 seeds): lift loss 13.11 → 11.82.
+- **Micro-transients** (`engine.micro`): sparse Poisson cracks scaled by gas speed. They moved transient density toward the recordings on accel but made band balance worse on idle and holdouts (mean loss 11.35 → 11.47), so they are off by default.
+- Holdout segments added: `mustang idle-hold`, `ferrari idle-hold`, `subaru lift-hold` (traces from `trace.py`). They are never used for tuning.
 
-## Next steps (in order)
+## Stage 4–5: physical exhaust (cylinders + waveguide pipes)
 
-1. Stage 3 lift-off chain and micro-transients, measured on the lift segments.
-2. Stage 2: second idle and lift excerpts for holdout, idle-capable rpm tracker, synchronous-average residual.
-3. Stage 4: waveguide exhaust for the Mustang first, behind a parameter, keeping the comb path until the measurements confirm the replacement.
+`exhaust.model: 'dwg'` replaces the two comb filters with a physical chain. The comb path stays (`'comb'`, still the default for the other 14 cars):
+- `js/dsp/cylinder.js`: slider-crank volume V(θ) from bore / stroke / rod / CR (1440-point table), Wiebe heat release tabulated against start and duration, exhaust valve lift curve, quasi-steady orifice flow (choked above the critical ratio) against the **port pressure fed back from the pipe**. So neighbouring pulses change each other's flow (scavenging, back-pressure). Spark timing and burn duration move with load, lift-off and residual gas; each firing's burn fraction comes from the stage-3 combustion model.
+- `js/dsp/waveguide.js`: every duct is a pair of fractional delay lines (rate-limited delay changes, no zipper). Wave speeds are c ± U, c from EGT. Losses depend on length and diameter. Scattering junctions conserve flow with port admittance ∝ area (Z = ρc/A). Topology: primaries per cylinder (explicit lengths for the Subaru's unequal headers) → collector → optional turbine housing → X-pipe / H-pipe / none → quarter-wave resonator → Helmholtz resonator (neck + cavity sized from the target frequency) → muffler (stock two chambers / sport / straight / race / valved with a flap-scaled bypass) → tailpipe. The open end has frequency-dependent reflection, and radiation is a leaky differentiator (`exhaust.radiation`).
+- Nothing is allocated in the audio loop (indexed loops, typed arrays, all tubes built on parameter change).
+- `tools/calibration/physcheck.mjs` runs the cylinder + pipe chain alone and prints the order spectrum.
+
+## Stage 6: load and manifold
+
+- `EngineSynth.setLoad(x)` (0…1, `null` = from the pedal) sets engine load apart from the pedal; `setThrottle` is unchanged. The worklet takes `{ type: 'load' }`.
+- Manifold pressure model: throttle-plate flow (plate area 1 − cos) against the engine's pumping demand (∝ rpm·MAP), with a plenum filling time of about one revolution. Load is the pressure between the closed and wide-open equilibria at the current rpm. Pedal 0 and 1 keep their old meaning, so the calibration is untouched, while part throttle now gives less load at high rpm, as a real engine does. MAP feeds the cylinder model (plus boost).
+- Exhaust thermal model: see stage 3 (EGT → pops, speed of sound in the pipes).
+
+## Stage 7: recalibration
+
+Per car, Optuna TPE, 40 trials × 2 seeds on accel-cal / idle / lift, with the physical exhaust enabled. Tuned: blend with the old path, waveguide level, valve flow, combustion pressure, primary and mid-pipe length, order-profile share. Then a one-parameter check of the radiation coefficient (0.86 / 0.97 / 0.99 on all segments): Ferrari 0.97, the others keep 0.86.
+
+Result, mean of 3 seeds (`python evaluate.py s6`):
+
+| Car | band_mae idle / accel / lift | band_bias idle / accel / lift | stage-1 band_mae |
+|---|---|---|---|
+| Mustang | 2.25 / 2.70 / 2.60 | 1.27 / 2.27 / 2.12 | 2.80 / 2.99 / 2.69 |
+| Ferrari | 2.50 / 3.85 / 4.62 | 1.50 / 1.96 / 2.91 | 1.94 / 4.58 / 4.36 |
+| Subaru | 3.41 / 4.62 / 5.34 | 2.66 / 2.59 / 2.64 | 3.09 / 5.00 / 5.31 |
+
+- Mean loss on the 12 calibration segments: 10.91 (stage 1) → 10.47 (stage 3 complete) → **9.42**.
+- The `accel` segments were not used in this tuning (only `accel-cal`). They improved for all three cars: Mustang 8.19 → 8.07, Ferrari 11.23 → 8.04, Subaru 11.88 → 9.76.
+- Holdouts: Ferrari idle-hold 7.18 → 6.49 (better). Subaru lift-hold 16.41 → 17.33 and **Mustang idle-hold 21.47 → 24.87 (worse)**. The two Mustang idle excerpts disagree with each other: the synth is too bright for `idle` (+2…+5 dB above 1 kHz) and too dark for `idle-hold` (−10…−17 dB). Tuning toward one moves away from the other, so this is mostly a reference problem (mic position or other noise in that excerpt), but it is a real open question.
+- Regressions against stage 1: Ferrari idle 1.94 → 2.50 (stage 3 texture, see above), Ferrari lift 4.36 → 4.62 and Subaru idle 3.09 → 3.41. In the lift recordings the orders are smeared and noisy; the synth keeps clean sweeping orders.
+- Visible in the spectrograms (`out/abc6/spectrograms.png`): the waveguide adds fixed pipe resonances (horizontal bands, e.g. Ferrari ~400 / 700 / 1200 Hz). Real exhausts have them, but they are stronger than in the recordings.
+- **Not checked by ear.** Better numbers do not guarantee a better sound.
+
+## Stage 8: acoustics
+
+- `js/acoustics/room.js`: image-source early reflections for a rectangular cross-section (tunnel, garage, street canyon without a ceiling) with per-band wall absorption, recomputed with distance; FDN late field with 8 or 16 lines, Walsh–Hadamard mixing and a three-band absorption filter per line that sets RT60 per band (tested: decay ordered low > mid > high, mid within 0.5 s of the target). In the browser the FDN renders an impulse response once per environment change and a ConvolverNode plays it.
+- Road surfaces (`env.surface`: asphalt, concrete, wet, gravel, grass) change the ground reflection.
+- Spatial sources: each stem has its own position along the car (front-, mid-, rear-engine, bike; Ferrari 458, Murciélago and 787B are mid-engine, the 911 rear). During a pass-by each stem gets its own delay and pan, so the front and rear of the car pass at different times.
+- Cabin: an airborne path (camera filter and the existing cabin modes) and a new structure-borne path (engine, gearbox and body vibration, low-passed with a floor-panel resonance, `cabin.structure`).
+- `js/acoustics/scene.js` renders the same chain offline (Doppler per stem with emission-time delay, distance gain, air absorption). `node tools/calibration/render.cjs scenes` writes dry / open / street / tunnel / garage / interior / pass-by / tunnel pass-by for each car.
+- Limits: the live pass-by still uses one shared Doppler path for the whole car plus per-stem offsets; there is no per-band ER filtering per tap (one shared low-pass); body resonances are the existing panel-rattle and cabin-mode filters.
+
+## Stage 9: character
+
+`js/profiles/character.js`: macros realism, aggression, warmth, depth, growl, rasp, scream, punch, roughness, cinematic (−1…1, 0 = as calibrated) and modes Factory / Sport / Race / Cinematic / Raw. They act on the parameters, both live and in export, and are exactly neutral at zero (tested). New UI section "Character".
+
+## Stage 10: performance and reproducibility
+
+- `node tools/calibration/render.cjs perf`: 128-sample blocks, mean 0.29–1.17 ms (11–40 % of the 2.67 / 2.90 ms budget at 48 / 44.1 kHz), measured while three tuners ran on the same machine. The waveguide adds 0.1–0.25 ms per block. Worst single blocks (2–33 ms) are JIT warm-up and machine load; check in a browser profiler before relying on low-end devices.
+- Tests (`node --test tests/engine.cjs`, 11): identical output for the same seed and different output for another seed at 44.1 and 48 kHz with the physical model and a character mode; manifold / setLoad; physical exhaust stays finite for every preset; character neutrality; FDN RT60.
+- Test scenarios (`render.cjs tests` and `scenes`): no NaN, no clipping, |DC| < 7e-4, peak ≤ 0.93. The click detector flags 4–8 windows in `tipLift` for Ferrari and Subaru; the stage-1 code gives the same count without pops (sharp combustion pulses when the throttle reopens at low rpm), and Mustang's 4 are overrun pops.
+- Modules: `js/dsp/` (waveguide, cylinder), `js/acoustics/` (room, scene), `js/profiles/` (character). The worklet is now an ES module (works in AudioWorklet and Node 22).
+
+## Stage 11 decision
+
+Not started. The procedural path still improves with each stage (calibration loss 10.91 → 9.42, accel holdouts better for all three cars), so it has not hit a ceiling. The clearest remaining gaps — lift texture (smeared orders and noise), the Mustang idle disagreement and the strength of the fixed pipe resonances — are model and reference questions, not reasons to embed recorded material.
+
+## Next steps
+
+1. Listen: A/B/C files in `tools/calibration/out/abc6/` (A = recording, B = stage 1, C = now, matched loudness).
+2. Lift texture: order smearing during fuel cut (cycle-to-cycle phase noise of pumping cylinders) and broadband flow noise in the pipe.
+3. Resolve the Mustang idle reference disagreement (a third excerpt, or weight the two).
+4. Damp the fixed waveguide resonances where the recordings show less (wall losses, muffler packing).
+5. Move the other 14 presets to the physical exhaust after checking each by ear.
 
 ## Licences and references
 
 - Reference recordings: Wikimedia Commons, CC BY 3.0. Authors and links are in docs/calibration.md. No recording audio is embedded in the synth.
-- Not yet studied: AngeTheGreat Engine Simulator (check its licence before borrowing any idea or code) and digital-waveguide engine sound publications.
+- No code or data was taken from other engine-sound projects (AngeTheGreat Engine Simulator, digital-waveguide engine sound papers); their licences were not checked because nothing from them is used. The waveguide follows textbook digital-waveguide theory (J. O. Smith, *Physical Audio Signal Processing*); slider-crank geometry and Wiebe heat release follow standard engine texts (Heywood, *Internal Combustion Engine Fundamentals*).

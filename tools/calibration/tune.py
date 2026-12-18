@@ -66,12 +66,13 @@ def main():
     result = {'space': space, 'groups': {}}
     for group in groups:
         gname = '+'.join(group)
-        base = run({c: {} for c in group}, group, names, seeds, f'{study_name}-{gname}-base')
+        fixed = json.load(open(arg('fixed'))) if arg('fixed') else {}
+        base = run({c: dict(fixed) for c in group}, group, names, seeds, f'{study_name}-{gname}-base')
         base_loss = np.mean([v[0] for v in base.values()])
 
         def objective(trial):
             vals = {k: trial.suggest_float(k, lo, hi) for k, (lo, hi) in space.items()}
-            r = run({c: vals for c in group}, group, names, seeds, f'{study_name}-{gname}-t')
+            r = run({c: {**fixed, **vals} for c in group}, group, names, seeds, f'{study_name}-{gname}-t')
             loss = np.mean([v[0] for v in r.values()])
             pen = sum(max(0.0, r[k][1] - base[k][1] - 0.2) for k in r)
             trial.set_user_attr('detail', r)
@@ -79,7 +80,10 @@ def main():
 
         sampler = optuna.samplers.CmaEsSampler(seed=1) if arg('sampler') == 'cmaes' else optuna.samplers.TPESampler(seed=1)
         st = optuna.create_study(sampler=sampler)
-        st.enqueue_trial({k: float(np.clip(json.load(open(arg('start')))[k], *space[k])) for k in space} if arg('start') else
+        start = json.load(open(arg('start'))) if arg('start') else None
+        if start and gname in start:
+            start = start[gname]
+        st.enqueue_trial({k: float(np.clip(start[k], *space[k])) for k in space} if start else
                          {k: (lo + hi) / 2 for k, (lo, hi) in space.items()})
         optuna.logging.set_verbosity(optuna.logging.WARNING)
         st.optimize(objective, n_trials=trials)

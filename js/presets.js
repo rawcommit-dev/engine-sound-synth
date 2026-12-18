@@ -2,6 +2,8 @@
 // Presets are only synthesis parameters labelled with the car/engine they
 // approximate. No recordings, logos or brand imagery are used.
 
+// Where each car's engine sits: sets per-source positions for pass-bys.
+export const CAR_LAYOUTS = {"mazda-787b": "mid", "ferrari-458": "mid", "lamborghini-murcielago": "mid", "porsche-911-gt3": "rear", "harley-v-twin": "bike", "honda-cr250r": "bike"};
 export const STEMS = ['engine', 'exhaust', 'intake', 'turbo', 'supercharger', 'transmission', 'pops', 'chassis'];
 export const STEM_LABELS = {
   engine: 'Engine', exhaust: 'Exhaust', intake: 'Intake', turbo: 'Turbo',
@@ -19,6 +21,12 @@ export const DEFAULTS = {
   'engine.basePitch': 45, 'engine.sweepStart': 2.6, 'engine.sweepTime': 30, 'engine.decay': 22, 'engine.overlap': 1.4,
   'engine.click': 0.35, 'engine.clickTone': 2500, 'engine.harmonics': 0.25, 'engine.bankInterval': 0.7, 'engine.pitchRise': 7,
   'engine.jitterTime': 1.5, 'engine.jitterPitch': 1.5, 'engine.jitterAmp': 2.5, 'engine.body': 0.35, 'engine.cylPitch': 0.3, 'engine.misfire': 0, 'engine.cycleVar': 0.45, 'engine.loadShape': 0.5, 'engine.sweepAdapt': 1, 'engine.idleWobble': 12, 'engine.idleRough': 1.5, 'engine.idleMode': 'stock',
+  // physical model (exhaust.model 'dwg'): engine geometry and exhaust layout
+  'exhaust.model': 'comb', 'engine.bore': 90, 'engine.stroke': 90, 'engine.rod': 150, 'engine.cr': 10.5, 'engine.evo': 130, 'engine.evDur': 245, 'engine.heat': 18,
+  'exhaust.primaryLen': 0.6, 'exhaust.primaryLens': '', 'exhaust.primaryD': 42, 'exhaust.pipeLen': 1.6, 'exhaust.cross': 'none', 'exhaust.merge': false,
+  'exhaust.mufflerType': 'sport', 'exhaust.resonatorLen': 0, 'exhaust.helmholtz': 0, 'exhaust.tailLen': 0.5, 'exhaust.valve': 1,
+  'exhaust.valveFlow': 0.02, 'exhaust.radiation': 0.86, 'exhaust.dwgInject': 4, 'exhaust.dwgGain': 30, 'exhaust.legacy': 0.35,
+  'char.mode': 'off', 'char.realism': 0, 'char.aggression': 0, 'char.warmth': 0, 'char.depth': 0, 'char.growl': 0, 'char.rasp': 0, 'char.scream': 0, 'char.punch': 0, 'char.roughness': 0, 'char.cinematic': 0,
   'engine.micro': 0, 'engine.cutDelay': 0.12, 'engine.pumpPressure': 0.85, 'engine.pumpLevel': 0.95, 'engine.pumpOrder': 1, 'pops.fuelGain': 12,
   'engine.mechanical': 0.12, 'engine.knock': 0, 'engine.knockFreq': 3200,
   // exhaust
@@ -54,7 +62,7 @@ export const DEFAULTS = {
   'mix.engine': -2, 'mix.exhaust': 0, 'mix.intake': -3, 'mix.turbo': -2, 'mix.supercharger': -3, 'mix.transmission': -4, 'mix.pops': -2, 'mix.chassis': 0,
   'mix.master': 0, 'mix.camera': 'exterior', 'mix.reverb': 0.5,
   // listener: environment, distance, cabin acoustics (live only; exports stay dry for the game engine)
-  'env.type': 'open', 'env.distance': 6, 'cabin.modes': '41, 66, 104, 150', 'cabin.boom': 9, 'cabin.q': 6,
+  'car.layout': 'auto', 'env.type': 'open', 'env.distance': 6, 'env.surface': 'asphalt', 'cabin.modes': '41, 66, 104, 150', 'cabin.boom': 9, 'cabin.q': 6, 'cabin.structure': 4,
 };
 
 // Engine layouts: firing order, banks (cylinders of bank A) and crank intervals.
@@ -108,7 +116,7 @@ export const PRESETS = {
     'pops.tone': 3000,
   }),
   'subaru-impreza-sti': P({ car: 'Subaru Impreza WRX STI (GDB)', engine: 'EJ257 · 2.5 boxer-4 turbo, unequal headers', group: 'Japan' }, 'B4', {
-    'exhaust.profile': 'ej257', 'exhaust.orderMix': 0.85,
+    'exhaust.profile': 'ej257', 'exhaust.orderMix': 0.875,
     'mix.engine': -10, 'mix.turbo': -14, 'mix.chassis': -10, 'mix.intake': -6, 'mix.pops': -10,
     'engine.idle': 800, 'engine.redline': 6700, 'engine.limiter': 7000, 'engine.inertia': 1.0,
     'engine.headerDelays': '0, 1.9, 0.5, 2.7', 'engine.bankInterval': 0.5, 'engine.basePitch': 58, 'engine.decay': 18, 'engine.sweepStart': 2.4, 'engine.click': 0.35, 'engine.harmonics': 0.3,
@@ -122,7 +130,8 @@ export const PRESETS = {
     'engine.headerDelays': '0, 4.5, 1.2, 6.5', 'engine.cylLevels': '1.2, 0.8, 1.05, 0.75', 'engine.basePitch': 52, 'engine.decay': 24, 'engine.body': 0.5, 'engine.idleRough': 1.2,
     'exhaust.feedback': 0.24, 'exhaust.damping': 0.75, 'exhaust.resonatorFreq': 158, 'exhaust.resonatorGain': 2,
     'engine.pressure': 1.03, 'eq.loadLow': 2, 'eq.gainHi': 3,
-    'pops.tone': 1700,
+    'engine.bore': 99.5, 'engine.stroke': 79, 'engine.rod': 130.5, 'engine.cr': 8.2, 'exhaust.primaryLens': '0.45, 0.85, 0.55, 0.95', 'exhaust.primaryD': 40, 'exhaust.merge': true, 'exhaust.pipeLen': 2.78, 'exhaust.mufflerType': 'straight', 'exhaust.tailLen': 0.5,
+    'exhaust.model': 'dwg', 'exhaust.legacy': 0.22, 'exhaust.dwgGain': 22.5, 'exhaust.valveFlow': 0.0154, 'engine.heat': 17.2, 'pops.tone': 1700,
   }),
   'honda-s2000': P({ car: 'Honda S2000 (AP1)', engine: 'F20C · 2.0 I4 VTEC, 9000 rpm', group: 'Japan' }, 'I4', {
     'engine.idle': 900, 'engine.redline': 9000, 'engine.limiter': 9000, 'engine.inertia': 0.75, 'engine.vtecRPM': 6000,
@@ -155,7 +164,7 @@ export const PRESETS = {
     'pops.tone': 3200,
   }),
   'ferrari-458': P({ car: 'Ferrari 458 Italia', engine: 'F136 FB · 4.5 flat-plane V8, 9000 rpm', group: 'Europe' }, 'V8flat', {
-    'exhaust.profile': 'f136', 'exhaust.orderMix': 0.84,
+    'exhaust.profile': 'f136', 'exhaust.orderMix': 0.8,
     'mix.engine': -14, 'mix.chassis': -5, 'mix.intake': -4,
     'engine.idle': 1000, 'engine.redline': 9000, 'engine.limiter': 9200, 'engine.inertia': 0.65,
     'engine.bankInterval': 2, 'engine.basePitch': 70, 'engine.decay': 10, 'engine.sweepStart': 2.2, 'engine.sweepTime': 16, 'engine.click': 0.4, 'engine.harmonics': 0.45, 'engine.pitchRise': 8,
@@ -175,7 +184,8 @@ export const PRESETS = {
     'dist.drive': 2.2, 'dist.rpmDrive': 2.8, 'dist.asym': 0.18, 'eq.freqLo': 900, 'eq.freqHi': 2600, 'eq.gainHi': 2,
     'engine.pressure': 0.67, 'engine.headerSpread': 0.37, 'engine.cycleVar': 0.48,
     'intake.level': 0.75, 'intake.tone': 1100, 'intake.honk': 0.55, 'intake.track': 0.8,
-    'pops.tone': 2600,
+    'engine.bore': 94, 'engine.stroke': 81, 'engine.rod': 140, 'engine.cr': 12.5, 'exhaust.primaryLen': 1.07, 'exhaust.primaryD': 40, 'exhaust.pipeLen': 1.87, 'exhaust.cross': 'none', 'exhaust.mufflerType': 'valved', 'exhaust.tailLen': 0.35,
+    'exhaust.model': 'dwg', 'exhaust.legacy': 0.17, 'exhaust.dwgGain': 62.4, 'exhaust.valveFlow': 0.0103, 'engine.heat': 16.1, 'exhaust.radiation': 0.97, 'pops.tone': 2600,
   }),
   'lamborghini-murcielago': P({ car: 'Lamborghini Murciélago LP640', engine: 'L539 · 6.5 V12', group: 'Europe' }, 'V12', {
     'engine.idle': 900, 'engine.redline': 8000, 'engine.limiter': 8250, 'engine.inertia': 1.0,
@@ -235,7 +245,7 @@ export const PRESETS = {
     'pops.tone': 2800,
   }),
   'ford-mustang-gt': P({ car: 'Ford Mustang GT (S550)', engine: '5.0 Coyote · V8 cross-plane', group: 'USA' }, 'V8cross', {
-    'exhaust.profile': 'coyote', 'exhaust.orderMix': 0.78,
+    'exhaust.profile': 'coyote', 'exhaust.orderMix': 0.91,
     'mix.engine': -8, 'mix.chassis': -10, 'mix.intake': -7,
     'engine.firingOrder': '1-5-4-8-6-3-7-2', 'engine.bankA': '1,2,3,4',
     'engine.idle': 700, 'engine.redline': 7400, 'engine.limiter': 7500, 'engine.inertia': 1.0,
@@ -247,7 +257,8 @@ export const PRESETS = {
     'engine.bankInterval': 0.7, 'engine.basePitch': 40, 'engine.decay': 28, 'engine.body': 0.55, 'engine.cylPitch': 0.5, 'engine.cylVariance': 0.14, 'engine.headerSpread': 1.2, 'engine.harmonics': 0.15, 'engine.click': 0.25, 'engine.jitterTime': 2.5, 'engine.jitterAmp': 5, 'exhaust.feedback': 0.35, 'exhaust.damping': 0.55, 'exhaust.muffler': 0.4, 'exhaust.resonatorFreq': 110, 'exhaust.resonatorGain': 4, 'dist.drive': 2.4, 'dist.asym': 0.25,
     'exhaust.bankDelay': 0.38, 'engine.cylVariance': 0.18, 'engine.idleRough': 2.5, 'engine.idleWobble': 18,
     'engine.pressure': 0.71, 'engine.cycleVar': 0.6, 'eq.gainHi': 3,
-    'pops.tone': 1500,
+    'engine.bore': 92.2, 'engine.stroke': 92.7, 'engine.rod': 150.7, 'engine.cr': 11, 'exhaust.primaryLen': 0.41, 'exhaust.primaryD': 42, 'exhaust.pipeLen': 1.85, 'exhaust.cross': 'x', 'exhaust.mufflerType': 'sport', 'exhaust.resonatorLen': 0.45, 'exhaust.helmholtz': 110, 'exhaust.tailLen': 0.6,
+    'exhaust.model': 'dwg', 'exhaust.legacy': 0.11, 'exhaust.dwgGain': 65, 'exhaust.valveFlow': 0.0276, 'engine.heat': 24.9, 'pops.tone': 1500,
   }),
   'dodge-challenger-hellcat': P({ car: 'Dodge Challenger SRT Hellcat', engine: '6.2 HEMI V8 · twin-screw supercharger', group: 'USA' }, 'V8cross', {
     'engine.idle': 700, 'engine.redline': 6200, 'engine.limiter': 6400, 'engine.inertia': 1.2,
@@ -364,6 +375,19 @@ export const SCHEMA = [
     ] },
   ] },
   { id: 'exhaust', title: 'Exhaust', groups: [
+    { title: 'Physical model (cylinders + waveguide pipes)', controls: [
+      s('exhaust.model', 'Exhaust model', [['comb', 'Classic (comb filters)'], ['dwg', 'Physical (waveguide)']], 'waveguide: real pipe lengths, junctions, muffler chambers'),
+      r('engine.bore', 'Bore', 50, 130, 0.1, 'mm'), r('engine.stroke', 'Stroke', 40, 130, 0.1, 'mm'), r('engine.rod', 'Rod length', 80, 220, 0.5, 'mm'),
+      r('engine.cr', 'Compression ratio', 6, 16, 0.1, ''), r('engine.evo', 'Exhaust valve opens', 100, 170, 1, '° ATDC'), r('engine.evDur', 'Exhaust valve duration', 180, 300, 1, '°'),
+      r('engine.heat', 'Combustion pressure', 4, 40, 0.5, ''),
+      r('exhaust.primaryLen', 'Header primary length', 0.15, 2, 0.01, 'm'), tx('exhaust.primaryLens', 'Primary lengths per cylinder, m', 'unequal headers, e.g. 0.45, 0.85, 0.55, 0.95'),
+      r('exhaust.primaryD', 'Primary diameter', 20, 80, 1, 'mm'), r('exhaust.pipeLen', 'Mid pipe length', 0.3, 4, 0.05, 'm'),
+      s('exhaust.cross', 'Crossover', [['none', 'None (true dual)'], ['x', 'X-pipe'], ['h', 'H-pipe']]), c('exhaust.merge', 'Merge banks into one pipe'),
+      r('exhaust.resonatorLen', 'Quarter-wave resonator', 0, 1.2, 0.01, 'm'), r('exhaust.helmholtz', 'Helmholtz resonator', 0, 400, 1, 'Hz'),
+      s('exhaust.mufflerType', 'Muffler', [['stock', 'Stock (two chambers)'], ['sport', 'Sport (one chamber)'], ['straight', 'Straight-through'], ['race', 'Race (open)'], ['valved', 'Valved (flap)']]),
+      r('exhaust.valve', 'Exhaust flap', 0, 1, 0.01, ''), r('exhaust.tailLen', 'Tailpipe length', 0.1, 2, 0.01, 'm'),
+      r('exhaust.dwgGain', 'Waveguide level', 0, 100, 0.5, ''), r('exhaust.legacy', 'Blend with classic', 0, 1, 0.01, ''),
+    ] },
     { title: 'Pipe and muffler', controls: [
       r('exhaust.length', 'Pipe length', 0.3, 5.5, 0.05, 'm'),
       r('exhaust.diameter', 'Diameter', 30, 120, 1, 'mm'),
@@ -476,14 +500,22 @@ export const SCHEMA = [
       r('vib.lash', 'Driveline lash clunk on/off throttle', 0, 1.5, 0.01, ''),
     ] },
   ] },
+  { id: 'character', title: 'Character', groups: [
+    { title: 'Mode and macros (0 = as calibrated)', controls: [
+      s('char.mode', 'Mode', [['off', 'As calibrated'], ['factory', 'Factory'], ['sport', 'Sport'], ['race', 'Race'], ['cinematic', 'Cinematic'], ['raw', 'Raw']]),
+      ...['realism', 'aggression', 'warmth', 'depth', 'growl', 'rasp', 'scream', 'punch', 'roughness', 'cinematic'].map((m) => r('char.' + m, m[0].toUpperCase() + m.slice(1), -1, 1, 0.01, '')),
+    ] },
+  ] },
   { id: 'mix', title: 'Mix', groups: [
     { title: 'Camera and space', controls: [
       s('mix.camera', 'Camera position', [['exterior', 'Outside'], ['interior', 'Cabin'], ['exhaust', 'At exhaust'], ['engine', 'Engine bay']]),
       s('env.type', 'Environment', ENVS),
       r('env.distance', 'Distance to car (outside camera)', 1, 200, 0.5, 'm'),
+      s('env.surface', 'Road surface', [['asphalt', 'Asphalt'], ['concrete', 'Concrete'], ['wet', 'Wet asphalt'], ['gravel', 'Gravel'], ['grass', 'Grass']]),
       r('mix.reverb', 'Space amount (reflections + reverb)', 0, 1, 0.01, ''),
       tx('cabin.modes', 'Cabin resonances, Hz', 'booms when an engine harmonic hits one; e.g. 41, 66, 104, 150'),
       r('cabin.boom', 'Cabin boom', 0, 18, 0.5, 'dB'),
+      r('cabin.structure', 'Structure-borne (mounts, floor)', -20, 12, 0.5, 'dB'),
       r('cabin.q', 'Cabin resonance sharpness (Q)', 1, 16, 0.5, ''),
       r('mix.master', 'Master', -24, 6, 0.5, 'dB'),
     ] },

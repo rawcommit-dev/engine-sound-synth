@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const WORKLET = process.env.WORKLET ? path.resolve(process.env.WORKLET) : '../../js/engine-worklet.js';
 const { EngineDSP, STEMS } = require(WORKLET);
-const { presetParams } = require('../../js/presets.js');
+const { presetParams } = require(path.join(path.dirname(path.resolve(__dirname, WORKLET)), 'presets.js'));
 const { CARS, SEGMENTS, TESTS } = require('./scenarios.cjs');
 
 const BLOCK = 128;
@@ -74,7 +74,7 @@ function render({ params, sr = 48000, seconds, rpmAt, thrAt, gear = 0, seed = 42
       const g = gains[s], a = out[s][0], c = out[s][1];
       for (let i = 0; i < BLOCK; i++) {
         L[o + i] += a[i] * g; R[o + i] += c[i] * g;
-        if (stems) { stems[s][0][o + i] = a[i]; stems[s][1][o + i] = c[i]; }
+        if (stems) { stems[s][0][o + i] = a[i] * g; stems[s][1][o + i] = c[i] * g; }
       }
     }
   }
@@ -136,7 +136,7 @@ function testRender(car, name, opts = {}) {
   });
 }
 
-function main() {
+async function main() {
   const cmd = process.argv[2] || 'segments';
   const outDir = process.argv[3] && !process.argv[3].startsWith('--') ? process.argv[3] : path.join(__dirname, 'out', 'current');
   const sr = +arg('sr', 48000), seed = +arg('seed', 42);
@@ -160,11 +160,29 @@ function main() {
       writeWav(path.join(outDir, `${car}-${t}.wav`), r.mix, sr);
       report[`${car}-${t}`] = r.stats;
     }
+  } else if (cmd === 'scenes') {
+    // environments and a pass-by on the dry stems of one test per car
+    const { renderScene } = await import('../../js/acoustics/scene.js');
+    const syn = await import('../../js/engine-synth.js');
+    const { CAR_LAYOUTS } = await import('../../js/presets.js');
+    const base = { cameras: syn.CAMERAS, environments: syn.ENVIRONMENTS, surfaces: syn.SURFACES, sourcePos: syn.SOURCE_POS };
+    const scenes = [['dry', { env: 'dry' }], ['open', { env: 'open' }], ['street', { env: 'street', distance: 10 }], ['tunnel', { env: 'tunnel', distance: 8 }],
+      ['garage', { env: 'garage', distance: 6, surface: 'concrete' }], ['interior', { env: 'open', camera: 'interior' }],
+      ['passby', { env: 'open', passby: { speed: 38, side: 7 } }], ['passby-tunnel', { env: 'tunnel', passby: { speed: 30, side: 3 } }]];
+    for (const car of cars) {
+      const r = testRender(car, arg('test', 'load3000'), { sr, seed, params: extra[car] || {}, keepStems: true });
+      const stems = {}; STEMS.forEach((n, k) => { stems[n] = r.stems[k]; });
+      for (const [name, o] of scenes) {
+        const out = renderScene(stems, sr, { ...base, camera: 'exterior', reverb: 0.5, layout: CAR_LAYOUTS[CARS[car].preset] || 'front', ...o });
+        writeWav(path.join(outDir, `${car}-${name}.wav`), out, sr);
+        report[`${car}-${name}`] = signalStats(out, sr);
+      }
+    }
   } else if (cmd === 'perf') {
-    for (const car of cars) for (const s of [44100, 48000]) {
-      const r = testRender(car, 'fastPull', { sr: s, seed });
+    for (const car of cars) for (const s of [44100, 48000]) for (const model of ['comb', 'dwg']) {
+      const r = testRender(car, 'fastPull', { sr: s, seed, params: { ...(extra[car] || {}), 'exhaust.model': model } });
       const budget = 128 / s * 1000;
-      report[`${car}@${s}`] = { msPerBlock: +r.stats.msPerBlock.toFixed(4), worstMs: +r.stats.worstMs.toFixed(3), budgetMs: +budget.toFixed(3), load: +(r.stats.msPerBlock / budget).toFixed(3) };
+      report[`${car}@${s}/${model}`] = { msPerBlock: +r.stats.msPerBlock.toFixed(4), worstMs: +r.stats.worstMs.toFixed(3), budgetMs: +budget.toFixed(3), load: +(r.stats.msPerBlock / budget).toFixed(3) };
     }
   }
   fs.mkdirSync(outDir, { recursive: true });

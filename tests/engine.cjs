@@ -107,3 +107,68 @@ for (const sr of [44100, 48000]) {
     }
   });
 }
+
+test('manifold model keeps pedal ends and setLoad overrides load', () => {
+  const run = (rpm, thr, ext) => {
+    const dsp = new EngineDSP(48000, { params: presetParams('ford-mustang-gt'), rpm, throttle: thr });
+    if (ext != null) dsp.extLoad = ext;
+    const out = STEMS.map(() => [new Float32Array(128), new Float32Array(128)]);
+    for (let b = 0; b < 120; b++) dsp.render(out, 128, [rpm], [thr]);
+    return dsp.status.load;
+  };
+  assert.ok(run(3000, 1) > 0.99);
+  assert.ok(run(3000, 0) < 0.01);
+  // part throttle gives less load at high rpm than at low rpm
+  assert.ok(run(1500, 0.25) > run(6000, 0.25) + 0.2);
+  assert.ok(Math.abs(run(4000, 0, 0.5) - 0.5) < 0.02);
+});
+
+test('physical exhaust model stays finite for every preset', () => {
+  for (const id of Object.keys(PRESETS)) {
+    const dsp = new EngineDSP(44100, { params: { ...presetParams(id), 'exhaust.model': 'dwg' }, rpm: 2000, throttle: 1 });
+    const out = STEMS.map(() => [new Float32Array(128), new Float32Array(128)]);
+    let peak = 0;
+    for (let b = 0; b < 200; b++) {
+      dsp.render(out, 128, [1000 + b * 30], [b < 150 ? 1 : 0]);
+      for (const ch of out[1]) for (const v of ch) { assert.ok(Number.isFinite(v), id); peak = Math.max(peak, Math.abs(v)); }
+    }
+    assert.ok(peak < 4, id + ' peak ' + peak);
+  }
+});
+
+test('same seed renders the same samples at 44.1 and 48 kHz, with physics and character', () => {
+  for (const sr of [44100, 48000]) {
+    const render = (seed) => {
+      const params = { ...presetParams('subaru-impreza-sti'), 'exhaust.model': 'dwg', 'char.mode': 'race', 'char.growl': 0.5 };
+      const dsp = new EngineDSP(sr, { params, rpm: 1500, throttle: 1, seed });
+      const out = STEMS.map(() => [new Float32Array(128), new Float32Array(128)]);
+      let h = 0;
+      for (let b = 0; b < 150; b++) {
+        dsp.render(out, 128, [1500 + b * 25], [b < 100 ? 1 : 0]);
+        for (const st of out) for (const ch of st) for (let i = 0; i < 128; i += 7) h = (h * 31 + Math.round(ch[i] * 1e6)) % 1000000007;
+      }
+      return h;
+    };
+    assert.equal(render(5), render(5), 'sr ' + sr);
+    assert.notEqual(render(5), render(6), 'sr ' + sr);
+  }
+});
+
+test('character section is neutral at zero and moves parameters when set', async () => {
+  const { applyCharacter } = await import('../js/profiles/character.js');
+  const base = presetParams('ferrari-458');
+  assert.equal(applyCharacter(base), base);
+  const race = applyCharacter({ ...base, 'char.mode': 'race' });
+  assert.ok(race['dist.drive'] > base['dist.drive']);
+  assert.equal(race['exhaust.mufflerType'], 'straight');
+  const warm = applyCharacter({ ...base, 'char.warmth': 1 });
+  assert.ok(warm['eq.gainHi'] < base['eq.gainHi']);
+});
+
+test('tunnel late field decays with the requested RT60 per band', async () => {
+  const { fdnImpulse, measureRt60 } = await import('../js/acoustics/room.js');
+  const ir = fdnImpulse(24000, { rt60: [3, 2, 0.8] });
+  const [lo, mid, hi] = measureRt60(ir.L, 24000);
+  assert.ok(lo > mid && mid > hi, [lo, mid, hi].join(' '));
+  assert.ok(Math.abs(mid - 2) < 0.5, 'mid ' + mid);
+});
