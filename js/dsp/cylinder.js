@@ -8,45 +8,47 @@
 
 const DEG = Math.PI / 180;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-const N = 1440; // table resolution over 720°
+const N = 1440; // table resolution over one working cycle (720° four-stroke, 360° two-stroke / rotary)
 
 export class CylinderBank {
   /*
-   * geo: { bore, stroke, rod (mm), cr, evo (° after firing TDC), evDur (°), gamma }
+   * geo: { bore, stroke, rod (mm), cr, evo (° after firing TDC), evDur (°), gamma, cycle (720 | 360) }
    * count: number of cylinders (index 1..count)
    */
   constructor(geo, count) {
     this.count = count;
+    const C = this.cycle = geo.cycle === 360 ? 360 : 720;
     const r = geo.stroke / 2, l = Math.max(geo.rod, geo.stroke * 1.2);
     const vc = 1 / (geo.cr - 1); // clearance volume / swept volume
     this.cr = geo.cr; this.k = geo.gamma || 1.32;
     this.vol = new Float32Array(N + 1); this.dvol = new Float32Array(N + 1); this.lift = new Float32Array(N + 1);
     for (let i = 0; i <= N; i++) {
-      const th = i / N * 720 * DEG;
+      const th = i / N * C * DEG;
       const s = r * (1 - Math.cos(th)) + l - Math.sqrt(l * l - r * r * Math.sin(th) ** 2);
       this.vol[i] = vc + s / geo.stroke;
     }
-    for (let i = 0; i <= N; i++) this.dvol[i] = (this.vol[Math.min(N, i + 1)] - this.vol[Math.max(0, i - 1)]) / (2 * 720 / N); // per degree
+    for (let i = 0; i <= N; i++) this.dvol[i] = (this.vol[Math.min(N, i + 1)] - this.vol[Math.max(0, i - 1)]) / (2 * C / N); // per degree
     this.evo = geo.evo || 130; this.evDur = geo.evDur || 245;
     for (let i = 0; i <= N; i++) {
-      const th = i / N * 720;
+      const th = i / N * C;
       const x = (th - this.evo) / this.evDur;
       // smooth cam: zero slope at opening and closing
       this.lift[i] = x > 0 && x < 1 ? Math.pow(Math.sin(Math.PI * x), 2) : 0;
     }
-    this.vEvo = this.vol[Math.round(this.evo / 720 * N)];
+    this.vEvo = this.vol[Math.round(this.evo / C * N)];
     this.vc = vc;
     // P_evo / P_ivc for a full charge, from a constant-pressure-rise Wiebe
     // burn expanding to EVO: [start offset −30..+30°] × [duration 30..90°].
     this.burnTab = new Float32Array(13 * 7);
     const a = 5, m = 2;
-    const vIvc = this.vol[Math.round(590 / 720 * N)];
+    // compression starts at intake close (4T) or exhaust port close (2T / rotary)
+    const vIvc = this.vol[Math.round((C === 720 ? 590 : Math.min(C - 20, this.evo + this.evDur)) / C * N) % N];
     for (let si = 0; si < 13; si++) for (let di = 0; di < 7; di++) {
       const start = -30 + si * 5, dur = 30 + di * 10;
       let p = 0, xbPrev = 0;
       for (let th = start; th < this.evo; th += 1) {
         const xb = 1 - Math.exp(-a * Math.pow(clamp((th + 1 - start) / dur, 0, 1), m + 1));
-        const v = this.vol[((th % 720) + 720) % 720 / 720 * N | 0];
+        const v = this.vol[((th % C) + C) % C / C * N | 0];
         p += (xb - xbPrev) / v * Math.pow(v / this.vEvo, this.k); // heat added at v, expanded to EVO
         xbPrev = xb;
       }
@@ -68,7 +70,7 @@ export class CylinderBank {
     return a + (b - a) * fs;
   }
 
-  // Called at each cylinder's EVO with the conditions of that cycle.
+  // Called at each cylinder's EVO (exhaust port opening) with the conditions of that cycle.
   // map: manifold pressure (bar abs), fuel: 0..1 charge burned, start/dur: Wiebe angles.
   arm(cyl, map, fuel, startDeg, durDeg, heat) {
     this.p[cyl] = map * (this.motored + fuel * heat * this.burnPressure(startDeg, durDeg));
@@ -76,12 +78,12 @@ export class CylinderBank {
   }
 
   /*
-   * One sample for one cylinder at crank angle th (0..720 from firing TDC).
+   * One sample for one cylinder at crank angle th (0..cycle from firing TDC).
    * pe: port pressure (bar abs). dthDeg: crank degrees per sample.
    * Returns the outflow (volume velocity, normalized; negative = backflow).
    */
   step(cyl, th, pe, dthDeg, kFlow) {
-    const x = th / 720 * N; const i = x | 0;
+    const x = th / this.cycle * N; const i = Math.min(N, x | 0);
     const lift = this.lift[i];
     this.area[cyl] = lift;
     if (!this.open[cyl] || lift <= 0) {

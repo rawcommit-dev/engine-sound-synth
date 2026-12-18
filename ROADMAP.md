@@ -49,7 +49,7 @@ node render.cjs perf out/<tag>                                         # ms per 
 | 1 | Baseline: code study, renders, tests, performance | ✅ done |
 | 2 | Analysis system `tools/calibration/` | ✅ core done (see open items) |
 | 3 | Remove synthetic smoothness | ✅ done (micro-transients built but off: they did not help the metrics) |
-| 4 | Digital waveguide exhaust network | ✅ `js/dsp/waveguide.js`, default for Mustang, Ferrari, Subaru |
+| 4 | Digital waveguide exhaust network | ✅ `js/dsp/waveguide.js`, default for every car |
 | 5 | Cylinder model (geometry, Wiebe, valve flow, crank) | ✅ `js/dsp/cylinder.js` (crank from stage 3) |
 | 6 | `setLoad()`, manifold pressure, thermal model, Helmholtz | ✅ |
 | 7 | Staged recalibration (Optuna / CMA-ES), holdout checks | ✅ lift chain, then physical exhaust per car |
@@ -126,11 +126,20 @@ Stage 3, second part (lift-off and micro-transients):
 
 ## Stage 4–5: physical exhaust (cylinders + waveguide pipes)
 
-`exhaust.model: 'dwg'` replaces the two comb filters with a physical chain. The comb path stays (`'comb'`, still the default for the other 14 cars):
+`exhaust.model: 'dwg'` replaces the two comb filters with a physical chain. It is the default for every car; the comb path stays available (`'comb'`):
 - `js/dsp/cylinder.js`: slider-crank volume V(θ) from bore / stroke / rod / CR (1440-point table), Wiebe heat release tabulated against start and duration, exhaust valve lift curve, quasi-steady orifice flow (choked above the critical ratio) against the **port pressure fed back from the pipe**. So neighbouring pulses change each other's flow (scavenging, back-pressure). Spark timing and burn duration move with load, lift-off and residual gas; each firing's burn fraction comes from the stage-3 combustion model.
 - `js/dsp/waveguide.js`: every duct is a pair of fractional delay lines (rate-limited delay changes, no zipper). Wave speeds are c ± U, c from EGT. Losses depend on length and diameter. Scattering junctions conserve flow with port admittance ∝ area (Z = ρc/A). Topology: primaries per cylinder (explicit lengths for the Subaru's unequal headers) → collector → optional turbine housing → X-pipe / H-pipe / none → quarter-wave resonator → Helmholtz resonator (neck + cavity sized from the target frequency) → muffler (stock two chambers / sport / straight / race / valved with a flap-scaled bypass) → tailpipe. The open end has frequency-dependent reflection, and radiation is a leaky differentiator (`exhaust.radiation`).
 - Nothing is allocated in the audio loop (indexed loops, typed arrays, all tubes built on parameter change).
 - `tools/calibration/physcheck.mjs` runs the cylinder + pipe chain alone and prints the order spectrum.
+
+### All cars (2026-12-18)
+
+The other 14 presets now use the physical exhaust too, with their real engine geometry (bore, stroke, rod, compression) and exhaust layout:
+- two-stroke (CR250R) and rotary (RX-7, 787B) engines run the cylinder model on a 360° cycle with later, shorter port timing; rotaries use an equivalent displacement with a long-rod (near-sinusoidal) volume curve;
+- the CR250R gets a two-stroke expansion chamber (diffuser, belly, baffle cone, stinger) as a new muffler type;
+- single-exit turbo cars and the diesel merge the banks; V8/V10/V12 get X- or H-pipes; Porsche, Lamborghini, Lexus and the Hellcat get valved mufflers.
+
+There are no reference recordings for these 14 cars, so they are not calibrated against recordings. Their waveguide level and a load tilt (`exhaust.dwgIdleDb`) were fitted so the exhaust stem keeps its previous level at idle, mid load and near redline within ±2 dB (the three calibrated cars show that the old balance matches the recordings within 1 dB). Checked: idle → limiter → lift for all 16 presets, no NaN, no clipping, peak ≤ 0.77; the click detector's few extra windows are in the engine, turbo and chassis stems, not the exhaust. Not checked by ear.
 
 ## Stage 6: load and manifold
 
@@ -187,7 +196,7 @@ Not started. The procedural path still improves with each stage (calibration los
 2. Lift texture: order smearing during fuel cut (cycle-to-cycle phase noise of pumping cylinders) and broadband flow noise in the pipe.
 3. Resolve the Mustang idle reference disagreement (a third excerpt, or weight the two).
 4. Damp the fixed waveguide resonances where the recordings show less (wall losses, muffler packing).
-5. Move the other 14 presets to the physical exhaust after checking each by ear.
+5. Check the 14 uncalibrated cars by ear; find reference recordings for them to calibrate like the first three.
 
 ## Licences and references
 

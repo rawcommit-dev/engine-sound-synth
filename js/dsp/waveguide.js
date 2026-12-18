@@ -82,6 +82,9 @@ const MUFFLERS = {
   sport: [[0.15, 1, 0], [0.38, 4, 0.35], [0.12, 1, 0]],
   straight: [[0.5, 1.3, 0.55]],
   race: [[0.2, 1, 0]],
+  // two-stroke expansion chamber: diffuser cones, belly, baffle cone, stinger; its
+  // reflected suction and plug waves are what make a tuned 2T scream on the pipe
+  expansion: [[0.18, 1.6, 0], [0.16, 3.2, 0], [0.22, 5.5, 0], [0.14, 3, 0], [0.1, 1.4, 0], [0.22, 0.45, 0], [0.18, 1.5, 0.3]],
   valved: 'valved',
 };
 

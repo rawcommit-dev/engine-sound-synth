@@ -452,7 +452,7 @@ class EngineDSP {
   // Only for 4-stroke piston engines; other engines keep the comb model.
   buildPhysical(cycleDeg, rotary) {
     const P = this.P;
-    const want = P['exhaust.model'] === 'dwg' && cycleDeg === 720 && !rotary;
+    const want = P['exhaust.model'] === 'dwg';
     if (!want) { this.net = null; this.cyl = null; return; }
     const key = [this.orderKey, P['exhaust.primaryLen'], P['exhaust.primaryD'], P['exhaust.pipeLen'], P['exhaust.diameter'], P['exhaust.cross'],
       P['exhaust.mufflerType'], P['exhaust.resonatorLen'], P['exhaust.helmholtz'], P['exhaust.tailLen'], P['engine.headerDelays'], P['exhaust.merge'], P['exhaust.radiation'], P['exhaust.primaryLens'], P['turbo.enabled'],
@@ -467,7 +467,7 @@ class EngineDSP {
       const c = this.evCyl[i];
       // Explicit primary lengths (m), else header delays (ms) as extra length.
       const len = lens.length >= c ? lens[c - 1] : base + (hd.length >= c ? hd[c - 1] : 0) * 0.08;
-      cyls.push({ cyl: c, bank: this.evBank[i], len, angle: this.evPhase[i] * 720 });
+      cyls.push({ cyl: c, bank: this.evBank[i], len, angle: this.evPhase[i] * cycleDeg });
     }
     this.cylAngles = cyls;
     const diam = clamp(this.num('exhaust.diameter', 60), 25, 130) / 1000;
@@ -479,8 +479,11 @@ class EngineDSP {
       resonator: res > 0 ? { len: res } : null, helmholtz: hz > 0 ? { f: hz } : null,
       radiation: clamp(this.num('exhaust.radiation', 0.86), 0, 0.999), turbine: this.bool('turbo.enabled'), muffler: P['exhaust.mufflerType'] || 'sport', tailLen: clamp(this.num('exhaust.tailLen', 0.5), 0.1, 2), tailD: diam,
     });
-    this.cyl = new CylinderBank({ bore: this.num('engine.bore', 90), stroke: this.num('engine.stroke', 90), rod: this.num('engine.rod', 150),
-      cr: clamp(this.num('engine.cr', 10.5), 6, 16), evo: this.num('engine.evo', 130), evDur: this.num('engine.evDur', 245) }, Math.max(...this.evCyl));
+    this.cyl = new CylinderBank({ bore: this.num('engine.bore', 90), stroke: this.num('engine.stroke', 90),
+      // two-stroke ports and rotary peripheral ports open later and shorter, once per 360°
+      cr: clamp(this.num('engine.cr', 10.5), 6, 22), evo: this.num('engine.evo', cycleDeg === 720 ? 130 : 95), evDur: this.num('engine.evDur', cycleDeg === 720 ? 245 : 170),
+      rod: rotary ? this.num('engine.stroke', 90) * 4 : this.num('engine.rod', 150), cycle: cycleDeg }, Math.max(...this.evCyl));
+    this.physCycle = cycleDeg;
     this.prevTh = new Float64Array(this.cyl.count + 1);
     this.cylFuel = new Float64Array(this.cyl.count + 1).fill(1);
     this.cylSpark = new Float64Array(this.cyl.count + 1);
@@ -907,7 +910,8 @@ class EngineDSP {
       heat = this.num('engine.heat', 18);
       kFlow = this.num('exhaust.valveFlow', 0.02);
       injG = this.num('exhaust.dwgInject', 4);
-      dwgGain = this.num('exhaust.dwgGain', 30);
+      // level tilt with load (dB at zero load): keeps a preset's idle / full-load balance
+      dwgGain = this.num('exhaust.dwgGain', 30) * Math.pow(10, this.num('exhaust.dwgIdleDb', 0) * (1 - load) / 20);
       legacy = clamp(this.num('exhaust.legacy', 0.35), 0, 1);
       // Spark retards on lift (residual phase) and advances with rpm.
       sparkBase = -14 - 10 * tb + 28 * retard;
@@ -1028,7 +1032,7 @@ class EngineDSP {
         const ca = this.cylAngles, prim = net.primByCyl;
         for (let k = 0; k < ca.length; k++) {
           const c = ca[k], id = c.cyl;
-          let th = cph * 720 - c.angle; if (th < 0) th += 720;
+          let th = cph * this.physCycle - c.angle; if (th < 0) th += this.physCycle;
           if (this.prevTh[id] < cylb.evo && th >= cylb.evo) cylb.arm(id, mapBar, this.cylFuel[id], sparkBase + this.cylSpark[id], burnDur, heat);
           this.prevTh[id] = th;
           const t = prim[id];
